@@ -2,7 +2,7 @@
 // directions. Rendering is on demand (nothing is drawn unless something changed or the animation is playing).
 
 import * as T from "../vendor/three.js";
-import { cellSegments, displace, findBonds, fracToCart, reciprocal, vacuumAxes, viewBasis, unit as vunit } from "./physics.js";
+import { bondStats, cellSegments, displace, filterBonds, findBonds, fracToCart, reciprocal, vacuumAxes, viewBasis, unit as vunit } from "./physics.js";
 import { colorOf, radiusOf } from "./elements.js";
 
 const Y = new T.Vector3(0, 1, 0);
@@ -17,6 +17,7 @@ export const DEFAULT_STYLE = {
   bonds: true,
   bondRadius: 0.09,
   bondTol: 1.15,
+  bondRules: {},       // per element pair: {off} or {max}, see filterBonds
   splitBonds: true,
   bondColor: "#9aa0a6",
   arrows: false,
@@ -118,13 +119,17 @@ export class CrystalScene {
     this.pos = new Float32Array(struct.base);
     this.pattern = this.pattern && this.pattern.re.length === struct.base.length ? this.pattern : null;
     this.computeBonds();
+    this.onBondStats?.(this.bondStats);
     this.rebuild();
     if (fit) this.fit();
     this.setGizmo();
   }
 
   computeBonds() {
-    this.bondPairs = this.struct ? findBonds(this.struct.base, this.elements, this.style.bondTol) : new Uint32Array(0);
+    if (!this.struct) { this.bondPairs = new Uint32Array(0); return; }
+    const all = findBonds(this.struct.base, this.elements, this.style.bondTol);
+    this.bondStats = bondStats(this.struct.base, this.elements, all);          // what the page lists, before any removal
+    this.bondPairs = filterBonds(this.struct.base, this.elements, all, this.style.bondRules);
   }
 
   setPattern(pattern) { this.pattern = pattern; this.update(); }
@@ -133,7 +138,7 @@ export class CrystalScene {
 
   setStyle(patch) {
     this.style = { ...this.style, ...patch };
-    if ("bondTol" in patch && this.struct) this.computeBonds();
+    if (("bondTol" in patch || "bondRules" in patch) && this.struct) { this.computeBonds(); if ("bondTol" in patch) this.onBondStats?.(this.bondStats); }
     if ("gizmo" in patch) this.setGizmo();
     if (this.struct) this.rebuild();
     this.invalidate();

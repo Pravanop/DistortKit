@@ -19,7 +19,7 @@ const S = {
   sym: null, pendingSym: null, token: 0, symTol: 0.001,
   data: null, name: "phonons", qi: 0, bi: 0, baseReps: [2, 2, 2], reps: [2, 2, 2],
   unit: store.get("unit", "THz"), playing: true, speed: 1, amp: 0.4, phase: 0,
-  overrides: {}, bgCustom: false, busy: null,
+  overrides: {}, bgCustom: false, busy: null, bondRules: {},
 };
 
 // ---- scene and plot -------------------------------------------------------------------------------------------------------
@@ -213,7 +213,7 @@ function firstMovingBand(d) {
 
 function setData(data, name) {
   S.data = data; S.name = name.replace(/\.[^.]+$/, "");
-  S.overrides = {}; S.sw = null; S.sym = null; S.symName = null; S.token = (S.token ?? 0) + 1;
+  S.overrides = {}; S.bondRules = {}; scene.style.bondRules = {}; S.sw = null; S.sym = null; S.symName = null; S.token = (S.token ?? 0) + 1;
   plot.setMarks(null);
   $("welcome").hidden = true;
   $("filename").textContent = name; $("filename").title = `${data.name || S.name} · ${name}`;
@@ -320,7 +320,7 @@ function requestFor(qi) {
     for (let a = 0; a < na; a++)
       for (let c = 0; c < 3; c++) { const o = ((qi * nb + b) * na + a) * 6 + 2 * c; eig.push(d.eig[o], d.eig[o + 1]); }
   return {
-    lattice: d.lattice, frac: d.frac, species: d.species, masses: Array.from(d.masses), qi, eig,
+    lattice: d.lattice, frac: d.frac, species: d.species, masses: Array.from(d.masses), qi, eig, bands: [S.bi],
     q: [d.qpts[3 * qi], d.qpts[3 * qi + 1], d.qpts[3 * qi + 2]], freq: Array.from(d.freq.slice(qi * nb, qi * nb + nb)),
     settings: { max_cells: 16, max_dim: 6, labels: true, tol: S.symTol, mass_scale: $("massscale").checked, basis_phase: $("basisphase").checked },
   };
@@ -331,7 +331,7 @@ function analyseCurrent() {
   if (!S.sym) S.sym = emptySymmetry(S.data, { mass_scale: $("massscale").checked, basis_phase: $("basisphase").checked, max_cells: 16, max_dim: 6 });
   startEngine();
   const id = engine.nextId++;
-  engine.busy = { id, qi: S.qi, token: S.token, stage: "Starting", frac: 0 };
+  engine.busy = { id, qi: S.qi, bi: S.bi, token: S.token, stage: "Starting", frac: 0 };
   engine.worker.postMessage({ type: "analyse", id, request: requestFor(S.qi) });
   renderSymmetry();
 }
@@ -365,22 +365,23 @@ function renderToleranceRetry(parent, add) {
 }
 
 /** Card for a mode whose symmetry has not been worked out: the button that does it, or the progress of doing it. */
-function renderAnalyse(box, add) {
+function renderAnalyse(box, add, partial = false) {
   const busy = engine.busy;
   if (engine.error) add("p", "note warn", engine.error.charAt(0).toUpperCase() + engine.error.slice(1));
   if (busy) {
-    add("p", "", busy.qi === S.qi ? "Analysing this q-point…" : `Analysing q-point ${busy.qi + 1}…`);
+    add("p", "", busy.qi === S.qi && busy.bi === S.bi ? "Working out the symmetry of this mode…" : busy.qi === S.qi ? "Working out the symmetry of another mode here…" : `Analysing q-point ${busy.qi + 1}…`);
     const prog = add("div", "symprog");
     const track = add("div", "track", undefined, prog);
     const bar = add("div", "", undefined, track);
     bar.id = "symbar"; bar.style.width = `${Math.round(100 * busy.frac)}%`;
     const stage = add("div", "hint", busy.stage); stage.id = "symstage";
     add("button", "btn small", "Cancel").addEventListener("click", stopEngine);
-    add("p", "hint", engine.ready ? "A q-point takes from seconds to a few minutes, depending on the size of its symmetry star. The page stays usable." : "The first time, this downloads the Python runtime (about 20 MB, kept by your browser afterwards).");
+    add("p", "hint", engine.ready ? "Seconds for a small symmetry star, a minute or more for a large one. Only the mode you picked is worked out, and the page stays usable." : "The first time, this downloads the Python runtime (about 20 MB, kept by your browser afterwards).");
     return;
   }
-  add("p", "", "The symmetry of a mode (its irrep and the structure it leads to) is worked out on request, here in your browser.");
-  const go = add("button", "btn primary", "Analyse this q-point");
+  if (partial) add("p", "hint", "The irrep of this mode is known. Its child symmetries are not worked out yet.");
+  add("p", "", partial ? "" : "The symmetry of a mode (its irrep and the structure it leads to) is worked out on request, here in your browser, for the mode you are looking at.");
+  const go = add("button", "btn primary", partial ? "Work out this mode" : "Analyse this mode");
   go.addEventListener("click", analyseCurrent);
   const adv = add("details", "");
   add("summary", "", "Symmetry tolerance", adv);
@@ -407,11 +408,19 @@ function renderSymmetry() {
   }
   const info = S.sym ? modeInfo(S.sym, S.qi, S.bi) : null;
   if (!S.sym || info?.status === "pending") { renderAnalyse(box, add); return; }
+  if (info?.status === "partial") {
+    // this q-point is analysed, so the rest for this mode is cheap: carry on without being asked again (once per mode)
+    const key = `${S.token}:${S.qi}:${S.bi}`;
+    if (!engine.busy && S.autoKey !== key && !engine.error) { S.autoKey = key; queueMicrotask(analyseCurrent); }
+    add("div", "symhead", undefined, box).append(Object.assign(document.createElement("span"), { className: "irrep", textContent: info.label }));
+    renderAnalyse(box, add, true);
+    return;
+  }
   if (S.sym.parent || S.symName) add("p", "hint", [S.sym.parent && `Parent space group ${prettySG(S.sym.parent)}`, S.symName].filter(Boolean).join(" · "));
   if (!info) { add("p", "hint", "No symmetry data for this mode."); return; }
   if (info.status === "skipped") {
     add("p", "note", `Not analysed: ${info.reason}.`);
-    if (/toleran|approximately/i.test(info.reason)) renderToleranceRetry(box, add);
+    if (S.sym.live && /toleran|approximately/i.test(info.reason)) renderToleranceRetry(box, add);
     else add("p", "hint", "Analysed q-points are marked ▲ under the band plot.");
     return;
   }
@@ -459,7 +468,7 @@ function renderModes() {
     row.title = names.map((n, k) => `${esc(n)} ${(100 * w[(S.qi * d.nb + b) * names.length + k]).toFixed(0)}%`).join(" · ");
     const bar = names.map((n, k) => `<i style="width:${100 * w[(S.qi * d.nb + b) * names.length + k]}%;background:${colors[k]}"></i>`).join("");
     const si = S.sym ? modeInfo(S.sym, S.qi, b) : null;
-    if (si?.status === "ok") {
+    if (si?.status === "ok" || si?.status === "partial") {
       row.classList.add("hasirr");
       row.innerHTML = `<span class="idx">${b + 1}</span><span class="irr">${esc(si.label)}</span><span class="bar">${bar}</span><span class="fr">${formatFreq(f, S.unit)}</span>`;
     } else row.innerHTML = `<span class="idx">${b + 1}</span><span class="bar">${bar}</span><span class="fr">${formatFreq(f, S.unit)}</span>`;
@@ -537,6 +546,41 @@ $("atomscale").addEventListener("input", (e) => scene.setStyle({ atomScale: +e.t
 $("bonds").addEventListener("change", (e) => scene.setStyle({ bonds: e.target.checked }));
 $("bondr").addEventListener("input", (e) => scene.setStyle({ bondRadius: +e.target.value }));
 $("bondtol").addEventListener("input", (e) => { $("bondtolout").textContent = (+e.target.value).toFixed(2); scene.setStyle({ bondTol: +e.target.value }); });
+/** The bond list: one row per element pair that has bonds, with an on/off box and an optional longest length. */
+function renderBondPairs(stats) {
+  const box = $("bondpairs");
+  box.replaceChildren();
+  if (!stats || !stats.size) { box.textContent = "No bonds at this setting."; box.className = "pairlist muted small"; return; }
+  box.className = "pairlist";
+  for (const [key, st] of [...stats].sort()) {
+    const rule = S.bondRules[key] ?? {};
+    const row = document.createElement("div");
+    row.className = "pair";
+    const label = document.createElement("label");
+    const on = document.createElement("input");
+    on.type = "checkbox"; on.checked = !rule.off;
+    label.append(on, ` ${key} `);
+    const n = document.createElement("span");
+    n.className = "muted small";
+    n.textContent = Math.abs(st.max - st.min) < 0.005 ? `${st.count} · ${st.min.toFixed(2)} Å` : `${st.count} · ${st.min.toFixed(2)}–${st.max.toFixed(2)} Å`;
+    label.appendChild(n);
+    const max = document.createElement("input");
+    max.type = "number"; max.step = "0.05"; max.min = "0"; max.className = "num"; max.placeholder = "longest Å"; max.title = "Remove bonds of this pair longer than this (Å); empty keeps them all";
+    if (rule.max) max.value = rule.max;
+    const apply = () => {
+      const v = parseFloat(max.value), r = { ...(S.bondRules[key] ?? {}) };
+      r.off = !on.checked;
+      if (v > 0) r.max = v; else delete r.max;
+      if (!r.off && !r.max) delete S.bondRules[key]; else S.bondRules[key] = r;
+      scene.setStyle({ bondRules: { ...S.bondRules } });
+    };
+    on.addEventListener("change", apply);
+    max.addEventListener("change", apply);
+    row.append(label, max);
+    box.appendChild(row);
+  }
+}
+scene.onBondStats = renderBondPairs;
 $("splitbonds").addEventListener("change", (e) => scene.setStyle({ splitBonds: e.target.checked }));
 
 function buildElementControls() {

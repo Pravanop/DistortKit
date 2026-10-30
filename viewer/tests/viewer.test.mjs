@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseBandYaml, parseAuto, cleanLabel, plainName } from "../js/parsers.js";
 import {
-  buildStructure, modePattern, displace, findBonds, viewBasis, commensurateSupercell, isCommensurate, reciprocal,
+  buildStructure, modePattern, displace, findBonds, bondStats, filterBonds, pairKey, viewBasis, commensurateSupercell, isCommensurate, reciprocal,
   latticeParams, dot, norm, cross, speciesWeights, formatFreq,
 } from "../js/physics.js";
 
@@ -435,4 +435,55 @@ test("symmetry data that fills in as q-points are analysed in the browser", () =
   assert.equal(modeInfo(live, 9, 0).status, "skipped");
   assert.equal(modeInfo(live, 10, 0).status, "skipped");       // W appears twice as well
   assert.ok(!live.marks.includes(9));
+});
+
+test("bonds can be removed by element pair or by length", () => {
+  const d = nacl();
+  const s = buildStructure(d, { reps: [2, 2, 2], complete: false });
+  const els = Array.from(s.kappa, (k) => d.elements[k]);
+  const all = findBonds(s.base, els, 1.15);
+  assert.equal(pairKey("Na", "Cl"), pairKey("Cl", "Na"));
+  const stats = bondStats(s.base, els, all);
+  assert.deepEqual([...stats.keys()], [pairKey("Na", "Cl")]);          // only the nearest-neighbour pair is bonded
+  assert.equal(stats.get("Cl–Na").count, all.length / 2);
+  assert.ok(Math.abs(stats.get("Cl–Na").min - 2.82) < 0.05);
+  assert.equal(filterBonds(s.base, els, all, {}), all);                // no rules: nothing changes
+  assert.equal(filterBonds(s.base, els, all, { "Cl–Na": { off: true } }).length, 0);
+  assert.equal(filterBonds(s.base, els, all, { "Cl–Na": { max: 2.0 } }).length, 0);       // all bonds are longer than 2 A
+  assert.equal(filterBonds(s.base, els, all, { "Cl–Na": { max: 3.5 } }).length, all.length);
+  assert.equal(filterBonds(s.base, els, all, { "Na–Na": { off: true } }).length, all.length);   // a rule for another pair is harmless
+});
+
+test("analyses arrive one band at a time and are merged", () => {
+  const d = hfo2(), file = hfo2Sym();
+  const live = emptySymmetry(d, {});
+  const qp = file.qpoints[XQ], star = file.stars.get(qp.star.join(","));
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  // first answer: only band 1 (the soft mode) is worked out; the other irreps are not described, the other bands have no details
+  const first = clone({ star: qp.star, star_info: star, bands: qp.bands });
+  first.star_info.irreps.forEach((i) => { if (i.index !== qp.bands[0].irrep) { i.described = false; i.subgroups = []; i.label = null; } });
+  first.bands.forEach((b, i) => { if (i) { b.detailed = false; b.snapshots = []; } });
+  addResult(live, XQ, first);
+  assert.equal(modeInfo(live, XQ, 0).status, "ok");
+  assert.equal(modeInfo(live, XQ, 0).sub.number, 137);
+  const other = modeInfo(live, XQ, 3);
+  assert.equal(other.status, "partial");                         // irrep known, direction and child symmetry not yet
+  assert.ok(live.marks.includes(XQ));                            // but the q-point counts as analysed
+  // second answer: band 4 with its irrep described; the soft mode's result must survive
+  const second = clone({ star: qp.star, star_info: star, bands: qp.bands });
+  second.star_info.irreps.forEach((i) => { if (i.index !== qp.bands[3].irrep) { i.described = false; i.subgroups = []; i.label = null; } });
+  second.bands.forEach((b, i) => { if (i !== 3) { b.detailed = false; b.snapshots = []; } });
+  addResult(live, XQ, second);
+  assert.equal(modeInfo(live, XQ, 3).status, "ok");
+  assert.equal(modeInfo(live, XQ, 3).sub.number, 129);
+  assert.equal(modeInfo(live, XQ, 0).status, "ok", "the first answer is kept");
+  assert.equal(modeInfo(live, XQ, 0).sub.number, 137);
+  assert.equal(modeInfo(live, XQ, 1).status, "partial");        // not asked for yet
+  // a rigid translation needs no described irrep
+  const gp = file.qpoints[0], gstar = file.stars.get(gp.star.join(","));
+  const g = clone({ star: gp.star, star_info: gstar, bands: gp.bands });
+  g.star_info.irreps.forEach((i) => { i.described = false; i.subgroups = []; });
+  addResult(live, 0, g);
+  assert.equal(modeInfo(live, 0, 0).status, "ok");              // band 1 at Gamma is rigid
+  assert.ok(modeInfo(live, 0, 0).band.rigid);
 });

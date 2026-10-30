@@ -275,3 +275,33 @@ export function fitSupercell(q, prefer, max = 12) {
     return Math.min(max, need[i] * Math.ceil(p / need[i]));
   });
 }
+
+// ---- bond pairs -------------------------------------------------------------------------------------------------------------
+/** 'S' and 'Ba' -> 'Ba–S' (alphabetical, so the key does not depend on the order of the two atoms). */
+export const pairKey = (a, b) => (a < b ? `${a}–${b}` : `${b}–${a}`);
+
+const bondLength = (base, i, j) => Math.hypot(base[3 * i] - base[3 * j], base[3 * i + 1] - base[3 * j + 1], base[3 * i + 2] - base[3 * j + 2]);
+
+/** Per element pair: how many bonds there are and their shortest and longest length (A), for the bond list in the page. */
+export function bondStats(base, elements, pairs) {
+  const out = new Map();
+  for (let k = 0; k < pairs.length; k += 2) {
+    const i = pairs[k], j = pairs[k + 1], key = pairKey(elements[i], elements[j]), d = bondLength(base, i, j);
+    const s = out.get(key) ?? { count: 0, min: Infinity, max: 0 };
+    s.count++; s.min = Math.min(s.min, d); s.max = Math.max(s.max, d);
+    out.set(key, s);
+  }
+  return out;
+}
+
+/** Remove bonds: `rules[pair] = {off: true}` drops every bond of that element pair, `{max: d}` drops those longer than d A. */
+export function filterBonds(base, elements, pairs, rules = {}) {
+  if (!Object.keys(rules).length) return pairs;
+  const keep = [];
+  for (let k = 0; k < pairs.length; k += 2) {
+    const i = pairs[k], j = pairs[k + 1], r = rules[pairKey(elements[i], elements[j])];
+    if (r && (r.off || (r.max > 0 && bondLength(base, i, j) > r.max))) continue;
+    keep.push(i, j);
+  }
+  return Uint32Array.from(keep);
+}

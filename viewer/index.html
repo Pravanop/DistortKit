@@ -124,6 +124,10 @@
         <label class="row">Bond radius <input id="bondr" type="range" min="0.02" max="0.3" step="0.01" value="0.09"></label>
         <label class="row">Bond length <input id="bondtol" type="range" min="0.9" max="1.6" step="0.01" value="1.15"><output id="bondtolout" class="num">1.15</output></label>
         <label class="check"><input id="splitbonds" type="checkbox" checked> Colour bonds by atom</label>
+        <div class="bondpairs">
+          <div class="hint">Bonds by element pair. Untick a pair to remove its bonds, or type a longest length (Å) to remove the longer ones.</div>
+          <div id="bondpairs" class="pairlist"></div>
+        </div>
         <div id="elements" class="elements"></div>
       </div>
     </details>
@@ -191,7 +195,7 @@
 <pre>BAND = AUTO
 EIGENVECTORS = .TRUE.</pre>
           <p>then run <code>phonopy -p band.conf</code>. The <code>band.yaml</code> it writes is the file to open.</p>
-          <p>Once a band structure is open, the <b>Symmetry</b> section can work out a mode's irrep and the symmetry it leads to. It runs in your browser, on request, for the q-point you are looking at.</p>
+          <p>Once a band structure is open, the <b>Symmetry</b> section can work out a mode's irrep and the symmetry it leads to. It runs in your browser, on request, for the mode you are looking at.</p>
         </details>
         <div class="examples"><span class="muted small">No file handy? Try an example:</span>
           <button class="btn small" data-demo="examples/nacl_springs.yaml" data-label="NaCl">NaCl</button>

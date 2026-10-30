@@ -215,6 +215,72 @@ class TestWebEntryPoint(unittest.TestCase):
         self.assertFalse([n for n in names if "__pycache__" in n])
 
 
+class TestLazyAnalysis(unittest.TestCase):
+    """The browser asks for one band at a time.  What it gets must equal the full analysis, with less work done."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bd = ph.read_band_yaml(BAND)
+        cls.q, cls.eig, cls.freq = cls.bd.qpts[X], cls.bd.eig[X], cls.bd.freq[X]
+        full = ph.PhononSymmetry(cls.bd.structure, labels=isodata.labels_available())
+        cls.full_info = full.star(cls.q)[1]
+        cls.full = {m.band: m.to_dict() for m in full.classify(cls.q, cls.eig, cls.freq, masses=cls.bd.masses)}
+
+    def lazy(self):
+        return ph.PhononSymmetry(self.bd.structure, labels=isodata.labels_available(), lazy=True)
+
+    @staticmethod
+    def core(snaps):
+        """The meaningful part of a mode's snapshots (the fit residual is ~1e-16 noise that differs between runs)."""
+        return [(s["part"], round(s["share"], 5), s["subgroup"]) for s in snaps]
+
+    def ask(self, ps, bands):
+        return ph.analyze_qpoint(ps, self.q, self.eig, self.freq, masses=self.bd.masses, bands=bands)
+
+    def test_one_band_describes_only_its_irrep(self):
+        ps = self.lazy()
+        res = self.ask(ps, [0])                                    # the soft X2- mode
+        described = {i["index"]: i["described"] for i in res["star_info"]["irreps"]}
+        soft = res["bands"][0]
+        self.assertEqual(sum(described.values()), 1)               # only X2- was worked out
+        self.assertTrue(described[soft["irrep"]])
+        # every band still has its irrep and weight, equal to the full analysis; only band 1 has the direction and child symmetry
+        for b in res["bands"]:
+            full = self.full[b["band"]]
+            self.assertEqual((b["irrep"], b["adapted"], b["rigid"]), (full["irrep"], full["adapted"], full["rigid"]))
+            self.assertAlmostEqual(b["weight"], full["weight"], places=6)
+            self.assertEqual(b["detailed"], b["band"] == 0)
+        full0 = self.full[0]
+        self.assertEqual(self.core(soft["snapshots"]), self.core(full0["snapshots"]))
+        self.assertEqual(soft["snapshots"][0]["subgroup"]["number"], 137)
+        # and the star information for that irrep is the same as in the full analysis
+        mine = next(i for i in res["star_info"]["irreps"] if i["index"] == soft["irrep"])
+        theirs = self.full_info.irrep(soft["irrep"]).to_dict()
+        self.assertEqual(mine, theirs)
+
+    def test_asking_for_another_band_fills_in_more(self):
+        ps = self.lazy()
+        self.ask(ps, [0])
+        res = self.ask(ps, [3])                                    # X3-, a different irrep
+        self.assertEqual(self.core(res["bands"][3]["snapshots"]), self.core(self.full[3]["snapshots"]))
+        self.assertEqual(sum(i["described"] for i in res["star_info"]["irreps"]), 2)    # the earlier one stays done
+
+    def test_a_degenerate_doublet_is_rotated_consistently(self):
+        ps = self.lazy()
+        res = self.ask(ps, [1])                                    # one member of the X5- doublet
+        for b in (1, 2):
+            self.assertTrue(res["bands"][b]["adapted"])
+            np.testing.assert_allclose(res["bands"][b]["eigenvector"], self.full[b]["eigenvector"], atol=1e-6)   # same rotation as the full run
+        self.assertTrue(res["bands"][1]["detailed"] and not res["bands"][2]["detailed"])
+        self.assertEqual(res["bands"][1]["snapshots"][0]["subgroup"]["number"], 59)
+
+    def test_without_a_band_list_everything_is_worked_out(self):
+        res = self.ask(self.lazy(), None)
+        self.assertTrue(all(b["detailed"] for b in res["bands"]))
+        self.assertTrue(all(i["described"] for i in res["star_info"]["irreps"]))
+        self.assertEqual([self.core(b["snapshots"]) for b in res["bands"]], [self.core(self.full[b]["snapshots"]) for b in range(9)])
+
+
 class TestLatticeFromADftCode(unittest.TestCase):
     """phonopy files carry lattices with numerical noise (~1e-7 relative) and arbitrary orientation; neither may change the answer."""
 

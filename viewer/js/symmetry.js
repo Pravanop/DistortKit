@@ -59,10 +59,22 @@ export function emptySymmetry(data, settings = {}) {
 
 const qkey = (q) => q.map((x) => x.toFixed(5)).join(",");
 
+/** Keep what earlier answers already worked out: an irrep that is described stays so, and so does a band with its details. */
+function mergeStar(sym, info) {
+  const key = info.k.join(","), old = sym.stars.get(key);
+  if (!old) { sym.stars.set(key, info); return; }
+  old.irreps = info.irreps.map((n) => {
+    const o = old.irreps.find((i) => i.index === n.index);
+    return o && o.described !== false && n.described === false ? o : n;
+  });
+}
+
+const mergeBands = (old, now) => (!old ? now : now.map((b, i) => (b.detailed === false && old[i]?.detailed !== false ? old[i] : b)));
+
 /** Store the analysis of q-point `qi` (the result of distortkit.web.analyze); every q-point with the same q gets it. */
 export function addResult(sym, qi, result) {
   if (result.star_info) {
-    sym.stars.set(result.star_info.k.join(","), result.star_info);
+    mergeStar(sym, result.star_info);
     sym.parent ??= result.star_info.parent;
   }
   const key = qkey(sym.qpoints[qi].q);
@@ -70,7 +82,7 @@ export function addResult(sym, qi, result) {
     if (qkey(qp.q) !== key) continue;
     delete qp.pending;
     if (result.skipped) { qp.skipped = result.skipped; delete qp.star; delete qp.bands; }
-    else { qp.star = result.star; qp.bands = result.bands; delete qp.skipped; }
+    else { qp.star = result.star; qp.bands = mergeBands(qp.bands, result.bands); delete qp.skipped; }
   }
   sym.marks = sym.qpoints.filter((q) => q.bands).map((q) => q.index);
 }
@@ -78,6 +90,7 @@ export function addResult(sym, qi, result) {
 /**
  * What is known about band `bi` at q-point `qi`:
  *   {status: "pending"}        not analysed yet (the analysis can be asked for)
+ *   {status: "partial"}        the q-point is analysed (irrep and weight known) but not this mode's direction and child symmetry
  *   null                       no symmetry data loaded for this q-point
  *   {status: "skipped", reason}
  *   {status: "ok", band, irrep, star, snap, sub, ...}
@@ -92,8 +105,10 @@ export function modeInfo(sym, qi, bi) {
   const star = sym.stars.get(q.star.join(","));
   const irrep = star.irreps.find((i) => i.index === band.irrep);
   const snap = [...band.snapshots].sort((a, b) => b.share - a.share)[0] ?? null;
+  // an analysis done for another band leaves this one with its irrep only: its direction and child symmetry are not worked out yet
+  const partial = band.detailed === false || (irrep.described === false && !band.rigid);
   return {
-    status: "ok", q, band, star, irrep, snap, sub: snap?.subgroup ?? null,
+    status: partial ? "partial" : "ok", q, band, star, irrep, snap, sub: snap?.subgroup ?? null,
     enumerated: !irrep.note,                       // false when the irrep was too large for its subgroups to be listed
     clean: band.weight > 0.98 && band.outside < 1e-6,
     imaginary: band.freq < -0.05,
@@ -112,7 +127,7 @@ export function adaptedEig(sym, qi, bi, natom) {
 
 /** Plain-language lines describing what freezing the mode in would do. */
 export function describe(info) {
-  if (!info || info.status === "pending") return [];
+  if (!info || info.status === "pending" || info.status === "partial") return [];
   if (info.status === "skipped") return [`Not analysed: ${info.reason}.`];
   if (info.band.rigid) return ["This is a rigid translation of the whole crystal (an acoustic mode at Γ). It moves the crystal without changing the structure, so its symmetry stays the same."];
   const lines = [];

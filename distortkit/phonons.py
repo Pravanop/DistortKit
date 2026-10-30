@@ -198,10 +198,11 @@ class IrrepInfo:
     species: list
     subgroups: list                # [SubgroupInfo]
     note: str = ""
+    described: bool = True         # False until its child symmetries are listed and it is named (lazy analyses)
 
     def to_dict(self):
         return dict(index=self.index, label=self.label, label_certain=self.label_certain, dim=self.dim, kind=self.kind,
-                    species=self.species, note=self.note, subgroups=[s.to_dict() for s in self.subgroups])
+                    species=self.species, note=self.note, described=self.described, subgroups=[s.to_dict() for s in self.subgroups])
 
 
 @dataclass
@@ -253,6 +254,7 @@ class ModeSymmetry:
     rigid: bool = False            # a rigid translation of the whole crystal (acoustic mode at q = 0): the structure does not change
     adapted: bool = False          # eigenvector rotated inside its degenerate level into a symmetry-adapted basis
     eigenvector: np.ndarray = None  # (natom, 3) complex dynamical-matrix eigenvector actually analysed (set when adapted)
+    detailed: bool = True          # False: only the irrep and its weight are known (the direction and child symmetry were not asked for)
 
     @property
     def clean(self):
@@ -262,7 +264,7 @@ class ModeSymmetry:
         return dict(band=self.band, freq=round(float(self.freq), 6), irrep=self.irrep, label=self.label, dim=self.dim,
                     weight=round(self.weight, 6), outside=float(f"{self.outside:.3g}"),
                     weights={str(k): round(v, 6) for k, v in self.weights.items()},
-                    degenerate_with=self.degenerate_with, adapted=self.adapted, rigid=self.rigid,
+                    degenerate_with=self.degenerate_with, adapted=self.adapted, rigid=self.rigid, detailed=self.detailed,
                     eigenvector=None if self.eigenvector is None else
                     [[[float(f"{z.real:.9g}"), float(f"{z.imag:.9g}")] for z in row] for row in self.eigenvector],
                     snapshots=[s.to_dict() for s in self.snapshots])
@@ -290,11 +292,12 @@ class PhononSymmetry:
     """
 
     def __init__(self, parent: Structure, *, tol=1e-3, max_cells=16, opd_tol=0.05, labels=True, max_dim=6, max_den=24,
-                 progress=None):
+                 progress=None, lazy=False):
         """``max_dim``: irreps of larger dimension are still assigned to modes, but their isotropy subgroups (and so labels and
         child symmetries) are not enumerated, which can take minutes (L of a cubic cell: ~7 min for two 8-dimensional irreps)."""
         self.parent = parent
         self.progress = progress          # optional callback (stage: str, fraction: float) for long analyses
+        self.lazy = lazy                  # True: list the child symmetries of an irrep only when a mode in it is asked for
         self.tol, self.max_cells, self.opd_tol = tol, max_cells, opd_tol
         self.labels, self.max_dim, self.max_den = labels and isodata.labels_available(), max_dim, max_den
         ops = find_symmetry(parent, tol)
@@ -358,36 +361,61 @@ class PhononSymmetry:
             self._stars[krep] = (ma, self._describe(ma, krep))
         return self._stars[krep]
 
+    def ensure_described(self, ma, info, index):
+        """List the child symmetries of irrep ``index`` and name it, unless that is already done.  This is the expensive part of
+        an analysis (it identifies the space group of every isotropy subgroup), and it also fixes the irrep's canonical basis, so
+        a direction must not be read off before it."""
+        ii = info.irrep(index)
+        if ii.described:
+            return ii
+        ir = next(x for x in ma.irreps if x.index == index)
+        self._say(f"Listing the child symmetries of irrep {index}", 0.3)
+        if ir.dim > self.max_dim:
+            ii.note = f"isotropy subgroups not enumerated (dimension {ir.dim} > max_dim={self.max_dim})"
+        else:
+            try:
+                ii.subgroups = [self._subgroup(ma, iso) for iso in ma.isotropy_subgroups(ir)]
+            except RuntimeError as exc:
+                ii.note = f"isotropy subgroups not enumerated: {exc}"
+            if self.labels and not ii.note:
+                self._say(f"Naming irrep {index}", 0.7)
+                lab = ma.irrep_labels(only={index}).get(index)
+                if lab and lab.candidates:
+                    ii.label, ii.label_certain = lab.text, bool(lab.certain)
+        ii.described = True
+        return ii
+
     def _subgroup(self, ma, iso):
         sg = ma.child_space_group(iso)
         return SubgroupInfo(iso.index, iso.opd_label, iso.fix_dim, iso.point_group, iso.n_conjugates,
                             sg.label() if sg else None, sg.number if sg else None)
 
     def _describe(self, ma, krep):
-        labs = {}
-        n_ir = len(ma.irreps)
-        irreps = []
-        for k, ir in enumerate(ma.irreps):
-            self._say(f"Listing the child symmetries of irrep {k + 1} of {n_ir}", 0.1 + 0.5 * k / max(n_ir, 1))
-            note, subs = "", []
-            if ir.dim > self.max_dim:
-                note = f"isotropy subgroups not enumerated (dimension {ir.dim} > max_dim={self.max_dim})"
-            else:
-                try:
-                    subs = [self._subgroup(ma, iso) for iso in ma.isotropy_subgroups(ir)]   # also fixes the canonical basis
-                except RuntimeError as exc:
-                    note = f"isotropy subgroups not enumerated: {exc}"
-            irreps.append(IrrepInfo(ir.index, None, False, ir.dim, ir.kind, ir.species, subs, note))
-        if self.labels:                       # standard names (X2-): they need every subgroup's space group, so they come last
-            self._say("Naming the irreps", 0.7)
-            small = {ir.index for ir in ma.irreps if ir.dim <= self.max_dim}
-            labs = ma.irrep_labels(only=small) if small else {}
-            for info in irreps:
-                lab = labs.get(info.index)
-                if lab and lab.candidates:
-                    info.label, info.label_certain = lab.text, bool(lab.certain)
+        irreps = [IrrepInfo(ir.index, None, False, ir.dim, ir.kind, ir.species, [], "", described=False) for ir in ma.irreps]
         sg = ma.space_group()
-        return StarInfo(tuple(_fstr(x) for x in krep), len(ma.star), ma.n_cells, sg.label(), irreps)
+        info = StarInfo(tuple(_fstr(x) for x in krep), len(ma.star), ma.n_cells, sg.label(), irreps)
+        if not self.lazy:                                  # the whole star at once (the command line, whole files)
+            n_ir = len(ma.irreps)
+            for k, ir in enumerate(ma.irreps):
+                self._say(f"Listing the child symmetries of irrep {k + 1} of {n_ir}", 0.1 + 0.5 * k / max(n_ir, 1))
+                ii = info.irrep(ir.index)
+                if ir.dim > self.max_dim:
+                    ii.note = f"isotropy subgroups not enumerated (dimension {ir.dim} > max_dim={self.max_dim})"
+                else:
+                    try:
+                        ii.subgroups = [self._subgroup(ma, iso) for iso in ma.isotropy_subgroups(ir)]   # also fixes the canonical basis
+                    except RuntimeError as exc:
+                        ii.note = f"isotropy subgroups not enumerated: {exc}"
+                ii.described = True
+            if self.labels:                       # standard names (X2-): they need every subgroup's space group, so they come last
+                self._say("Naming the irreps", 0.7)
+                small = {ir.index for ir in ma.irreps if ir.dim <= self.max_dim}
+                labs = ma.irrep_labels(only=small) if small else {}
+                for ii in irreps:
+                    lab = labs.get(ii.index)
+                    if lab and lab.candidates:
+                        ii.label, ii.label_certain = lab.text, bool(lab.certain)
+        return info
 
     # ------------------------------------------------------------------ modes
     def field(self, ma, q, e, *, masses=None, basis_phase=True, gauge=True):
@@ -404,7 +432,7 @@ class PhononSymmetry:
             z = z * np.exp(-0.5j * np.angle(s))
         return z.reshape(n * ma.n_cells, 3)
 
-    def classify_mode(self, q, e, *, q_index=0, band=0, freq=0.0, masses=None, basis_phase=True):
+    def classify_mode(self, q, e, *, q_index=0, band=0, freq=0.0, masses=None, basis_phase=True, detail=True):
         ma, info = self.star(q)
         z = self.field(ma, q, e, masses=masses, basis_phase=basis_phase)
         # at q = 0 an acoustic mode moves every atom the same way: that only translates the crystal, so its space group is unchanged
@@ -430,7 +458,11 @@ class PhononSymmetry:
         main = max(amp2, key=amp2.get)
         ir = next(x for x in ma.irreps if x.index == main)
         snaps = []
-        for p, rows in rows_by_part.items():
+        if detail and not rigid:
+            if not info.irrep(main).described:        # lazy analysis: now this irrep is needed (and its basis becomes canonical)
+                self.ensure_described(ma, info, main)
+                rows_by_part = {p_: ma.decompose(f, canonical=False)[0] for p_, f in parts.items() if p_ in rows_by_part}
+        for p, rows in (rows_by_part.items() if detail else ()):
             mine = [(mi, amp, c) for i, mi, amp, c in rows if i.index == main]
             if sum(a * a for _, a, _ in mine) < 1e-6 * power[p] or power[p] < 0.02 * total:
                 continue
@@ -443,7 +475,7 @@ class PhononSymmetry:
             snaps.append(Snapshot(p, power[p] / total, opd, sub, ns.subgroup_residual))
         ii = info.irrep(main)
         return ModeSymmetry(q_index, band, float(freq), main, ii.label, ir.dim, amp2[main] / total, outside / total,
-                            weights, snaps, rigid=rigid)
+                            weights, snaps, rigid=rigid, detailed=detail)
 
     # ------------------------------------------------------------------ degenerate levels
     def _gauge(self, ma, q, e, masses, basis_phase):
@@ -535,17 +567,22 @@ class PhononSymmetry:
         T = np.array(G) @ np.linalg.pinv(Cm)
         return np.tensordot(T, E, axes=(1, 0))
 
-    def classify(self, q, eigs, freqs=None, *, q_index=0, masses=None, basis_phase=True, adapt=True):
+    def classify(self, q, eigs, freqs=None, *, q_index=0, masses=None, basis_phase=True, adapt=True, detail_bands=None):
         """All bands at ``q``: ``eigs`` is (nbands, natom, 3) complex.  Returns ``[ModeSymmetry]``.
 
         With ``adapt`` (default) the eigenvectors of every degenerate level (bands within a numerical tolerance of each other)
         are replaced by an equivalent set adapted to the symmetry: one irrep per vector, and inside an irrep along its
         canonical axes.  The file's own eigenvectors there are an arbitrary basis of the level, so they say nothing about
         symmetry.  Adapted bands carry their eigenvector (``ModeSymmetry.eigenvector``) so a viewer can animate them.
+
+        Every band gets its irrep and weight (a projection: cheap).  ``detail_bands`` (a set of band indices, default all) says for
+        which bands to also give the direction and child symmetry; that needs the irrep's child symmetries listed, which is the
+        slow part, so a viewer asks for one band at a time.
         """
         eigs = np.array(eigs, dtype=complex)
         freqs = np.zeros(len(eigs)) if freqs is None else np.asarray(freqs, float)
-        ma, _ = self.star(q)
+        ma, info = self.star(q)
+        wanted = (lambda b: True) if detail_bands is None else (lambda b: b in detail_bands)
         tol = max(2e-3, 2e-4 * float(np.max(np.abs(freqs))))
         clusters, cur = [], [0]
         for b in range(1, len(eigs)):
@@ -564,7 +601,7 @@ class PhononSymmetry:
                     adapted.update(cl)
 
         def run(b):
-            return self.classify_mode(q, eigs[b], q_index=q_index, band=b, freq=freqs[b], **kw)
+            return self.classify_mode(q, eigs[b], q_index=q_index, band=b, freq=freqs[b], detail=wanted(b), **kw)
 
         out = [run(b) for b in range(len(eigs))]
         if adapt:                                                    # second stage: canonical directions inside each irrep
@@ -574,7 +611,8 @@ class PhononSymmetry:
                     if out[b].clean:
                         groups.setdefault(out[b].irrep, []).append(b)
                 for irr, bs in groups.items():
-                    if len(bs) > 1 and out[bs[0]].dim > 1:
+                    if len(bs) > 1 and out[bs[0]].dim > 1 and any(wanted(b) for b in bs):
+                        self.ensure_described(ma, info, irr)      # the rotation reads directions in the irrep's canonical basis
                         eigs[bs] = self._canonical_directions(ma, q, eigs[bs], **kw)
                         for b in bs:
                             out[b] = run(b)
@@ -589,12 +627,17 @@ class PhononSymmetry:
 # ======================================================================================================================
 # one q-point at a time (the CLI loops over this; the web viewer calls it on request)
 # ======================================================================================================================
-def analyze_qpoint(ps, q, eig, freq, *, q_index=0, masses=None, basis_phase=True):
-    """Analyse all bands at one q-point.  Returns ``{"star": k, "star_info": {...}, "bands": [...]}`` or ``{"skipped": reason}``."""
+def analyze_qpoint(ps, q, eig, freq, *, q_index=0, masses=None, basis_phase=True, bands=None):
+    """Analyse one q-point.  Returns ``{"star": k, "star_info": {...}, "bands": [...]}`` or ``{"skipped": reason}``.
+
+    Every band is assigned its irrep; ``bands`` (indices) limits who also gets the direction and child symmetry, and, for a
+    ``lazy`` ``PhononSymmetry``, whose irreps get their child symmetries listed and are named (the slow part).
+    """
     try:
         ma, info = ps.star(q)
         ps._say("Classifying the modes", 0.8)
-        modes = ps.classify(q, eig, freq, q_index=q_index, masses=masses, basis_phase=basis_phase)
+        modes = ps.classify(q, eig, freq, q_index=q_index, masses=masses, basis_phase=basis_phase,
+                            detail_bands=None if bands is None else set(bands))
     except Unclassifiable as exc:
         return {"skipped": str(exc)}
     return {"star": list(info.k), "star_info": info.to_dict(), "bands": [m.to_dict() for m in modes]}

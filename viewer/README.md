@@ -43,8 +43,7 @@ spaced by index. `?demo=<name>` and `?url=<file>` in the address bar remain as s
 
 ## Symmetry of each mode (from DistortKit)
 
-Pick a mode and open the **Symmetry** section. Press **Analyse this q-point** and the viewer works out, for that q-point, every
-band's irrep (X₂⁻, with its dimension and the atoms it moves), the child space group that freezing it in leads to and the direction
+Pick a mode and open the **Symmetry** section. Press **Analyse this mode** and the viewer works out the mode's irrep (X₂⁻, with its dimension and the atoms it moves), the child space group that freezing it in leads to and the direction
 in irrep space, whether the mode is unstable (only unstable modes drive a transition), and the full list of child symmetries that
 irrep allows, with the one this mode gives highlighted. The mode list then shows each band's irrep, and small triangles under the
 band plot mark the q-points analysed so far.
@@ -53,7 +52,7 @@ band plot mark the q-points analysed so far.
 the page runs it with [Pyodide](https://pyodide.org) (CPython compiled to WebAssembly) in a background thread: the page stays
 usable and a **Cancel** button stops it. The first time, the browser downloads the Python runtime and numpy (about 20 MB) from the
 jsDelivr CDN and keeps them; DistortKit itself (about 1 MB) comes from this site. The cost is the size of the q-point's symmetry
-star: the X point of the HfO₂ example took about 11 s here; points on symmetry lines or in general positions need a supercell too
+star: the soft mode at the X point of the HfO₂ example takes a few seconds here, an optical mode at Γ about 20 s; points on symmetry lines or in general positions need a supercell too
 large for this analysis and are reported as "not analysed" with the reason.
 
 *Use symmetry-adapted modes* (on by default, once a q-point has been analysed) swaps the file's eigenvectors for symmetry-adapted

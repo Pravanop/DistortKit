@@ -20,7 +20,9 @@ _cache = {}
 def analyze(request_json, progress=None):
     """``request_json``: lattice, frac, species, masses, q, freq (nbands), eig (nbands*natom*3*2 reals: re, im), qi, settings.
 
-    ``progress(stage, fraction)`` is called while a long star is being worked out.  Returns the JSON of ``analyze_qpoint``.
+    ``bands`` (optional) are the band indices to work out in detail: the page asks for the mode being looked at, and again when another
+    band is picked, so only the irreps that are looked at are ever expensive.  ``progress(stage, fraction)`` is called while a long
+    star is being worked out.  Returns the JSON of ``analyze_qpoint``.
     """
     req = json.loads(request_json)
     st = req.get("settings", {})
@@ -30,7 +32,7 @@ def analyze(request_json, progress=None):
         parent = Structure(req["lattice"], req["frac"], req["species"])
         _cache.clear()                                   # one structure at a time is enough, and stars can be large
         _cache[key] = PhononSymmetry(parent, tol=st.get("tol", 1e-3), max_cells=st.get("max_cells", 16),
-                                     max_dim=st.get("max_dim", 6), labels=st.get("labels", True))
+                                     max_dim=st.get("max_dim", 6), labels=st.get("labels", True), lazy=True)
     ps = _cache[key]
     ps.progress = progress
     natom = len(req["species"])
@@ -39,5 +41,5 @@ def analyze(request_json, progress=None):
     eig = z[..., 0] + 1j * z[..., 1]
     masses = np.array(req["masses"], float) if st.get("mass_scale", True) else None
     res = analyze_qpoint(ps, np.array(req["q"], float), eig, freq, q_index=req.get("qi", 0), masses=masses,
-                         basis_phase=st.get("basis_phase", True))
+                         basis_phase=st.get("basis_phase", True), bands=req.get("bands"))
     return json.dumps(res)

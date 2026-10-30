@@ -189,3 +189,10 @@ input[type="range"] { accent-color: var(--accent); }
 .symprog .track { height: 6px; border-radius: 4px; background: var(--chip); overflow: hidden; }
 .symprog .track > div { height: 100%; background: var(--accent); transition: width .25s; }
 .symcard .btn.primary { align-self: flex-start; }
+
+.pairlist { display: flex; flex-direction: column; gap: 4px; }
+.pair { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.pair label { display: flex; align-items: center; gap: 4px; cursor: pointer; min-width: 0; }
+.pair input.num { width: 82px; }
+.bondpairs { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 2px solid var(--line); }
+.pair label { flex-wrap: wrap; row-gap: 0; line-height: 1.25; } .pair input.num { width: 70px; flex: none; }
