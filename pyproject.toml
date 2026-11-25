@@ -26,11 +26,23 @@ dependencies = [
     "spglib",        # also needed to rebuild the tables (tools/build_tables.py)
 ]
 
+[project.optional-dependencies]
+docs = [
+    "sphinx>=7",
+    "furo",
+    "myst-parser>=2",
+    "sphinx-copybutton",
+    "sphinx-design",
+    "sphinx-argparse",
+]
+
 [project.scripts]
 distortkit = "distortkit.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Pravanop/DistortKit"
+Documentation = "https://pravanop.github.io/DistortKit/docs/"
+Issues = "https://github.com/Pravanop/DistortKit/issues"
 
 [tool.setuptools.packages.find]
 include = ["distortkit*"]

@@ -103,6 +103,7 @@ def find_symmetry(s: Structure, tol: float = 1e-3):
 
 
 def is_pure_translation(R):
+    """True if the rotation part ``R`` is the identity (the operation is a pure translation)."""
     return np.array_equal(R, np.eye(3, dtype=int))
 
 

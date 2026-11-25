@@ -53,6 +53,8 @@ class CellSet:
             self._table[tuple(T - self._lo)] = i
 
     def canon(self, V):
+        """Indices (into ``cells``) of the cosets of the supercell lattice that the integer translations ``V`` belong to.
+        """
         V = np.asarray(V, dtype=int)
         c = V @ self._inv
         V0 = V - np.rint(np.floor(c + 1e-9) @ self.M).astype(int)
@@ -257,10 +259,13 @@ _E = _sym_basis()
 
 
 def strain_vector(eps):
+    """Coordinates of a symmetric 3x3 strain in the orthonormal basis of symmetric matrices (diagonal, then off-diagonal terms times sqrt(2)); the inverse of :func:`strain_matrix`.
+    """
     return np.array([np.sum(e * eps) for e in _E])
 
 
 def strain_matrix(vec):
+    """The symmetric 3x3 strain with the given orthonormal coordinates (see :func:`strain_vector`)."""
     return sum(v * e for v, e in zip(vec, _E))
 
 
@@ -285,6 +290,24 @@ def _orthogonalize(Q):
 # ====================================================================== results
 @dataclass
 class ModeResult:
+    """One mode of the decomposition: all the displacement carried by one irrep of one wavevector star.
+
+    Attributes:
+        k: Representative wavevector (Fractions, in the primitive reciprocal basis).
+        star_size: Arms of the star (before adding -k).
+        irrep: The :class:`~distortkit.modes.Irrep`.
+        species: Species that move in this mode.
+        amplitude: Root-sum-square displacement over the child supercell (Angstrom).
+        copy_amplitudes: Amplitude carried by each copy of the irrep (one per atom orbit).
+        components: Per copy, the components along the irrep's basis (scaled, Angstrom).
+        best_subgroup: The isotropy subgroup whose fixed subspace contains the measured direction, if any.
+        subgroup_residual: Relative misfit of that fit.
+        canonical_basis: True if ``components`` are in the irrep's canonical order-parameter basis.
+        id: Short id (``m1``, ``m2``, ... by decreasing amplitude) used to select the mode later.
+        label: :class:`~distortkit.labels.IrrepLabel` (standard name) when available.
+        atom_displacements: ``(n_prim, n_cells, 3)`` Cartesian displacement carried by the mode (Angstrom).
+        site_amplitudes: ``{site index: root-sum-square amplitude of the mode on that Wyckoff site}``.
+    """
     k: tuple                    # representative wavevector (Fractions, primitive reciprocal basis)
     star_size: int              # arms of the star (before adding -k)
     irrep: object               # modes.Irrep
@@ -303,6 +326,15 @@ class ModeResult:
 
 @dataclass
 class StrainIrrep:
+    """The part of the strain that lies in one irrep of the parent's point group.
+
+    Attributes:
+        index: Number of the strain irrep.
+        dim: Its dimension.
+        multiplicity: Copies of it in the strain space.
+        fully_symmetric: True for the isotropic (volume) strain.
+        amplitude: Size of the strain in it (dimensionless).
+    """
     index: int
     dim: int
     multiplicity: int
@@ -312,6 +344,36 @@ class StrainIrrep:
 
 @dataclass
 class Comparison:
+    """The full result of comparing a child with its parent (see :func:`compare`).
+
+    Attributes:
+        parent: The primitive parent structure.
+        child: The child as given (right-handed).
+        M: Child supercell vectors in the parent primitive basis (rows).
+        n_cells: Parent primitive cells in the child.
+        shift: Origin shift (supercell fractional coordinates).
+        rms_displacement: Rms atomic displacement of the alignment (Angstrom).
+        max_displacement: Largest atomic displacement (Angstrom).
+        strain: Symmetric 3x3 strain ``U - I`` in the parent's Cartesian axes (rigid rotation removed).
+        rotation_angle: The removed rotation (degrees).
+        strain_irreps: ``[StrainIrrep]``.
+        strain_forbidden: Part of the strain the child's own symmetry does not allow (noise or a wrong alignment).
+        child_point_group: Point group of the child.
+        child_n_ops: Its operations modulo lattice translations.
+        child_in_parent: Whether the child's point group is a subgroup of the parent's.
+        modes: ``[ModeResult]``, largest first.
+        total_displacement: Root-sum-square of the whole displacement (Angstrom).
+        unexplained: Displacement not explained by the decomposed modes (Angstrom).
+        neglected: Combined amplitude of the stars below ``min_star_amp`` that were not decomposed.
+        n_neglected: How many such stars.
+        displacement_cart: ``(n_prim, n_cells, 3)`` displacement of every atom (Angstrom).
+        parent_sg: :class:`~distortkit.spacegroup.SpaceGroupResult` of the parent.
+        child_sg: The same for the child (``None`` if it could not be identified).
+        findings: Diagnostics (:class:`~distortkit.checks.Finding`).
+        ops_check: The exact subgroup test (:class:`~distortkit.subgroup.OpsCheck`).
+        sites: Wyckoff sites of the parent's atom orbits (:class:`~distortkit.wyckoff.SiteInfo`).
+        atom_positions: ``(n_prim, n_cells, 3)`` parent fractional positions of the child's atoms.
+    """
     parent: Structure                # primitive parent
     child: Structure                 # child as given (right-handed)
     M: np.ndarray                    # child supercell vectors in parent primitive basis (rows)
@@ -343,6 +405,8 @@ class Comparison:
 
     # -------------------------------------------------------------- output
     def report(self, min_amp=1e-3, atoms=False):
+        """The text report ``distortkit compare`` prints. Modes below ``min_amp`` (Angstrom) are hidden; ``atoms=True`` adds the per-atom table.
+        """
         L = []
         s = self.parent
         pg = f", space group {self.parent_sg.label()}" if self.parent_sg else ""
@@ -496,6 +560,8 @@ class Comparison:
         return L
 
     def atom_rows(self, min_amp=1e-3):
+        """One dictionary per atom of the child supercell: label, species, site, parent position, displacement, norm and the share of each mode.
+        """
         labs = self.atom_labels()
         site_of = {a: si for si in (self.sites or []) for a in si.atoms}
         modes = self._shown_modes(min_amp)
@@ -516,6 +582,8 @@ class Comparison:
         return rows
 
     def atom_report(self, min_amp=1e-3, max_modes=4):
+        """The per-atom displacement table as text (the rows of :meth:`atom_rows`; ``max_modes`` columns of mode shares).
+        """
         rows = self.atom_rows(min_amp)
         names = list(rows[0]["modes"])[:max_modes] if rows else []
         head = f"{'atom':<6s}{'site':<14s}{'parent fractional position':<30s}{'ux':>8s}{'uy':>8s}{'uz':>8s}{'|u|':>8s}"
@@ -531,6 +599,7 @@ class Comparison:
         return L
 
     def to_dict(self):
+        """Everything in plain Python types (the JSON that ``distortkit compare --json`` prints)."""
         return {
             "supercell_matrix": self.M.tolist(),
             "origin_shift": self.shift.tolist(),

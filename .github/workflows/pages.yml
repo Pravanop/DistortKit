@@ -1,10 +1,10 @@
 name: pages
-# Publishes viewer/ as a static site: https://<owner>.github.io/<repo>/
+# Publishes one static site: the phonon viewer at https://<owner>.github.io/<repo>/ and the Sphinx documentation under /docs/
 # One-time setup in the repository: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
 on:
   push:
     branches: [main]
-    paths: ["viewer/**", "distortkit/**", ".github/workflows/pages.yml"]
+    paths: ["viewer/**", "distortkit/**", "docs/**", "examples/hfo2/animations/**", "pyproject.toml", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,13 @@ jobs:
           touch _site/.nojekyll
       - name: Pack DistortKit for the in-browser symmetry analysis
         run: python3 viewer/tools/build_py_bundle.py _site/py/distortkit.zip
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the documentation
+        run: |
+          pip install ".[docs]"
+          sphinx-build -W --keep-going -b html docs _site/docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

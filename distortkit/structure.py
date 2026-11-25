@@ -30,14 +30,17 @@ class Structure:
 
     @property
     def cart(self):
+        """Cartesian coordinates (Angstrom) of the atoms, shape ``(n, 3)``."""
         return self.frac @ self.lattice
 
     @property
     def volume(self):
+        """Cell volume (Angstrom^3)."""
         return abs(np.linalg.det(self.lattice))
 
     @property
     def lattice_parameters(self):
+        """``(a, b, c, alpha, beta, gamma)`` with lengths in Angstrom and angles in degrees."""
         a, b, c = self.lattice
         la, lb, lc = (np.linalg.norm(v) for v in (a, b, c))
         ang = lambda u, v: np.degrees(np.arccos(np.clip(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)), -1, 1)))
@@ -57,6 +60,8 @@ class Structure:
 
     @classmethod
     def from_dict(cls, d):
+        """Build from a dictionary with ``atoms`` (``[species, x, y, z]`` rows) and either ``lattice`` (3x3) or ``parameters`` (a, b, c, alpha, beta, gamma).
+        """
         atoms = d["atoms"]
         species = [a[0] for a in atoms]
         frac = [a[1:4] for a in atoms]
@@ -66,10 +71,12 @@ class Structure:
 
     @classmethod
     def from_json(cls, path):
+        """Read the JSON format of ``examples/srtio3_cubic.json`` (see :meth:`from_dict`)."""
         with open(path) as fh:
             return cls.from_dict(json.load(fh))
 
     def to_dict(self):
+        """The dictionary that :meth:`from_dict` reads back."""
         return {
             "lattice": self.lattice.tolist(),
             "atoms": [[s, *map(float, x)] for s, x in zip(self.species, self.frac)],
@@ -77,6 +84,7 @@ class Structure:
 
     # ---- writers ------------------------------------------------------
     def to_poscar(self, title="distortkit"):
+        """The structure as VASP POSCAR text (direct coordinates, species grouped in order of first appearance)."""
         order = list(dict.fromkeys(self.species))
         lines = [title, "1.0"]
         lines += ["  %.10f %.10f %.10f" % tuple(v) for v in self.lattice]
@@ -90,6 +98,8 @@ class Structure:
         return "\n".join(lines) + "\n"
 
     def to_cif(self, title="distortkit"):
+        """The structure as CIF text in space group P1 (use :func:`distortkit.symmetrize.cif_with_symmetry` to list symmetry operations).
+        """
         a, b, c, al, be, ga = self.lattice_parameters
         out = [
             f"data_{title}",

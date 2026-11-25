@@ -67,6 +67,16 @@ def extend_field(F, cs_child, cells_big):
 # ====================================================================== order-parameter spaces
 @dataclass
 class OrderParameter:
+    """The order-parameter space of one mode in a supercell that holds all its symmetry images.
+
+    Attributes:
+        id: Mode id.
+        name: Label.
+        amplitude: The mode's amplitude (Angstrom).
+        dim: Dimension of the space.
+        basis: Orthonormal basis of the space as columns; column 0 is the measured direction.
+        rho: Representation matrix of each generator of the group on this space.
+    """
     id: str
     name: str
     amplitude: float
@@ -76,6 +86,7 @@ class OrderParameter:
 
 
 def generating_set(G: FieldGroup):
+    """A small list of elements that generates the whole group ``G``."""
     gens, group = [], {G.identity}
     for e in range(G.n_el):
         if e in group:
@@ -86,6 +97,8 @@ def generating_set(G: FieldGroup):
 
 
 def order_parameters(fz, refs, G, F_big, gens):
+    """The :class:`OrderParameter` of every mode: the orbit of its (periodically extended) field under the group, and the matrices of the group generators ``gens`` on it.
+    """
     out = []
     for ref in refs:
         m = fz.mode_by_ref(ref) if isinstance(ref, str) else ref
@@ -123,6 +136,7 @@ class Powers:
         self.index = [{m: i for i, m in enumerate(ms)} for ms in self.monos]
 
     def size(self, e):
+        """Number of monomials of degree ``e`` in this mode's components."""
         return len(self.monos[e])
 
     def sym(self, rho, e):
@@ -149,6 +163,13 @@ class Powers:
 # ====================================================================== results
 @dataclass
 class Term:
+    """The invariants of one multidegree.
+
+    Attributes:
+        degrees: Exponent for each mode (how many of its components the term contains).
+        n_invariants: Independent invariants of this multidegree.
+        n_new: How many are not products of invariants of lower multidegree.
+    """
     degrees: tuple              # exponent per mode
     n_invariants: int
     n_new: int                  # not products of invariants of lower multidegree
@@ -156,6 +177,15 @@ class Term:
 
 @dataclass
 class Induced:
+    """A coupling linear in one mode.
+
+    Attributes:
+        target: The mode being pushed.
+        degrees: Multidegree of the coupling.
+        n_invariants: Independent invariants of that multidegree.
+        force: Size of the strongest force on the target at the measured amplitudes, in units of the other amplitudes' powers.
+        match: Share (0 to 1) of the target's measured direction that lies in the span of the forces.
+    """
     target: str                 # the mode being pushed
     degrees: tuple
     n_invariants: int
@@ -165,6 +195,17 @@ class Induced:
 
 @dataclass
 class Invariants:
+    """Result of :func:`compute`: the allowed Landau terms and couplings of a set of modes.
+
+    Attributes:
+        modes: ``[OrderParameter]``.
+        degree: Highest degree computed.
+        terms: ``[Term]``.
+        induced: ``[Induced]``.
+        group_elements: Elements of the group used (operations times translations).
+        big_cells: Cells of the supercell used.
+        notes: Remarks.
+    """
     modes: list
     degree: int
     terms: list
@@ -175,9 +216,12 @@ class Invariants:
     _vectors: dict = field(default_factory=dict, repr=False)
 
     def term_name(self, deg):
+        """A multidegree as text, e.g. ``"X5+ X2- GM4-"`` or ``"R4+^4"``."""
         return " ".join(f"{m.name}" + (f"^{e}" if e > 1 else "") for m, e in zip(self.modes, deg) if e)
 
     def report(self, show_all=False):
+        """The text ``distortkit invariants`` prints; ``show_all`` lists every term and coupling, not only the new / lowest-order ones.
+        """
         L = [f"order parameters ({self.group_elements} operations on a {self.big_cells}-cell supercell): "
              + ", ".join(f"{m.id} {m.name} (dim {m.dim}, {m.amplitude:.4f} A)" for m in self.modes), "",
              f"1. ALLOWED TERMS up to degree {self.degree}  (independent invariants; 'new' = not a product of lower-degree ones)"]
@@ -225,6 +269,7 @@ class Invariants:
         return "\n".join(L)
 
     def to_dict(self):
+        """The result in plain Python types (the JSON of ``distortkit invariants --json``)."""
         return {
             "modes": [{"id": m.id, "name": m.name, "dim": m.dim, "amplitude": m.amplitude} for m in self.modes],
             "degree": self.degree, "group_elements": self.group_elements, "supercell_cells": self.big_cells,

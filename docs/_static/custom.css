@@ -1,0 +1,6 @@
+/* small refinements on top of Furo */
+.sd-card-title { font-size: 1.05rem; }
+.sidebar-brand-text { font-weight: 600; }
+img.gallery { max-width: 100%; border-radius: 6px; border: 1px solid var(--color-background-border); }
+table.docutils td, table.docutils th { vertical-align: top; }
+.highlight pre { font-size: 0.82rem; }

@@ -1,4 +1,4 @@
-"""One-call pipeline: files in, full analysis out.
+"""One-call pipeline: files in, full analysis out::
 
     result = analyze("parent.vasp", "child.vasp")
     print(result.report())
@@ -20,12 +20,22 @@ from .symmetrize import symmetrize
 
 @dataclass
 class Analysis:
+    """Everything :func:`analyze` produces.
+
+    Attributes:
+        comparison: The :class:`~distortkit.compare.Comparison` (modes, strain, atoms).
+        findings: Diagnostics from the input checks (see :mod:`distortkit.checks`).
+        symmetrization: The :class:`~distortkit.symmetrize.SymmetryResult` if the parent had to be symmetrised, else ``None``.
+        parent_cif: Path of the idealised parent CIF that was written, if any.
+    """
     comparison: object
     findings: list = field(default_factory=list)
     symmetrization: object = None        # symmetrize.SymmetryResult when the parent was symmetrised
     parent_cif: str = None
 
     def report(self, min_amp=1e-3, min_level="warning", atoms=False):
+        """Text report of the comparison, preceded by the symmetrisation note and followed by the input checks at or above ``min_level``.
+        """
         L = []
         s = self.symmetrization
         if s is not None:
@@ -48,6 +58,7 @@ class Analysis:
 
     @property
     def ok(self):
+        """True if neither the input checks nor the comparison raised an error."""
         return not checks.has_errors(self.findings + self.comparison.findings)
 
 

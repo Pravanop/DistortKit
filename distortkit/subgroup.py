@@ -23,6 +23,17 @@ from .symmetry import find_symmetry, op_to_string
 
 @dataclass
 class OpsCheck:
+    """Result of the exact subgroup test: are all symmetry operations of the child operations of the parent?
+
+    Attributes:
+        ok: True if every operation of the child is an operation of the parent.
+        n_parent: Operations of the parent per primitive cell.
+        n_child: Distinct operations of the child modulo the parent's lattice.
+        index: ``n_parent / n_child``.
+        extra: ``[(kind, text)]`` for each operation of the child that the parent lacks; ``kind`` is ``"rotation"``
+            (the rotation part is not the parent's) or ``"translation"`` (right rotation, different translation).
+        n_extra: Number of such operations.
+    """
     ok: bool                       # every operation of the child is an operation of the parent
     n_parent: int                  # operations of the parent per primitive cell
     n_child: int                   # distinct operations of the child modulo the parent's lattice
@@ -31,6 +42,7 @@ class OpsCheck:
     n_extra: int = 0
 
     def summary(self):
+        """One-line description of the result."""
         if self.ok:
             return (f"every operation of the child is an operation of the parent ({self.n_child} of {self.n_parent}; "
                     f"index {self.index:g})")

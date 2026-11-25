@@ -21,12 +21,23 @@ from .symmetry import point_group_name
 
 @dataclass
 class WyckoffPosition:
+    """One Wyckoff position of a space group (conventional cell, default setting).
+
+    A point on the position is ``const + x*rows[0] + y*rows[1] + z*rows[2]``.
+
+    Attributes:
+        letter: International Tables letter.
+        const: Constant part (Fractions).
+        rows: Direction of each free parameter ``x``, ``y``, ``z`` (a zero row if that parameter is not free).
+        multiplicity: Number of equivalent positions in the conventional cell.
+    """
     letter: str
     const: tuple              # constant part (Fractions)
     rows: tuple               # 3 rows (x, y, z coefficient vectors), Fractions
     multiplicity: int         # in the conventional cell
 
     def template(self):
+        """The position as text, e.g. ``"(x,y,1/4)"``."""
         parts = []
         for k in range(3):
             terms = []
@@ -41,6 +52,18 @@ class WyckoffPosition:
 
 @dataclass
 class SiteInfo:
+    """The Wyckoff site of one atom orbit of a structure.
+
+    Attributes:
+        index: Orbit number.
+        species: Chemical species.
+        atoms: Atom indices (in the primitive cell) of the orbit.
+        label: Multiplicity and letter, e.g. ``"4d"`` (``"?"`` if not identified).
+        multiplicity: Multiplicity in the conventional cell.
+        template: Coordinate template, e.g. ``"(x,y,1/4)"``.
+        site_symmetry: Point group of the site.
+        std_position: Position of the first atom in the standard setting.
+    """
     index: int
     species: str
     atoms: list                # indices into the primitive cell

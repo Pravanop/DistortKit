@@ -57,6 +57,22 @@ class Mode:
 
 @dataclass
 class IsotropySubgroup:
+    """One class of isotropy subgroup of an irrep: the symmetry kept when the order parameter points along a given direction.
+
+    Attributes:
+        index: Position in the list returned by :meth:`ModeAnalysis.isotropy_subgroups`.
+        opd: A representative generic direction (order-parameter direction) in the irrep basis.
+        opd_label: Its parametric form, e.g. ``"(a,a,0)"``.
+        fix_basis: Row-reduced basis of the subspace fixed by the subgroup.
+        fix_dim: Dimension of that subspace (number of free amplitudes).
+        point_group: Hermann-Mauguin point group of the subgroup.
+        n_point_ops: Point operations kept.
+        n_translations: Pure translations of the primitive cell kept (modulo the supercell).
+        n_conjugates: Number of symmetry-equivalent domains (conjugate subgroups).
+        op_indices: Indices of the kept operations.
+        space_group: Child space group (a :class:`~distortkit.spacegroup.SpaceGroupResult`), filled by
+            :meth:`ModeAnalysis.child_space_group`.
+    """
     index: int
     opd: np.ndarray            # representative generic direction in the irrep basis
     opd_label: str             # parametric form, e.g. "(a,a,0)"
@@ -72,6 +88,15 @@ class IsotropySubgroup:
 
 @dataclass
 class Irrep:
+    """A real irreducible representation of the parent's space group at one wavevector star.
+
+    Attributes:
+        index: 1-based index within the :class:`ModeAnalysis`.
+        dim: Dimension of the (real) representation.
+        kind: ``"real"``, ``"complex"`` or ``"quaternionic"`` (Frobenius-Schur type of the complex irrep).
+        modes: The displacement patterns (one per symmetry-inequivalent atom orbit) that carry the irrep.
+        rho: Representation matrices, shape ``(n_ops, dim, dim)``.
+    """
     index: int
     dim: int
     kind: str                  # real / complex / quaternionic (Frobenius-Schur type)
@@ -81,10 +106,12 @@ class Irrep:
 
     @property
     def label(self):
+        """Generic name ``"irrep<index>"`` (the standard label comes from :meth:`ModeAnalysis.irrep_labels`)."""
         return f"irrep{self.index}"
 
     @property
     def species(self):
+        """Sorted chemical species whose displacements carry this irrep."""
         return sorted({m.species for m in self.modes})
 
     def __repr__(self):

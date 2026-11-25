@@ -59,8 +59,8 @@ large for this analysis and are reported as "not analysed" with the reason.
 ones in degenerate levels. A phonon code writes an arbitrary mixture there, so one band can be a blend of two irreps; the adapted modes
 are one irrep each, and a rigid translation (an acoustic mode at Γ) is reported as changing nothing.
 
-The same analysis is available from the command line, which suits many files or q-points (`distortkit phonons band.yaml`, see the
-main README). Its JSON can be opened with **Open a precomputed symmetry file…** (or together with the `band.yaml`); it is refused if it was
+The same analysis is available from the command line, which suits many files or q-points (`distortkit phonons band.yaml`, see
+[Symmetry of phonons](https://pravanop.github.io/DistortKit/docs/guide/phonons.html)). Its JSON can be opened with **Open a precomputed symmetry file…** (or together with the `band.yaml`); it is refused if it was
 made for a different band structure. The example *HfO₂ fluorite, with symmetry* in the Examples menu loads such a file: a spring
 model with the geometry and symmetry of fluorite HfO₂ and a soft X₂⁻ mode (imaginary, about −3 THz, leading to P4₂/nmc), as in the
 real material; the frequencies are not DFT.

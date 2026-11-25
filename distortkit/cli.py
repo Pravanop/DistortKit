@@ -331,12 +331,13 @@ def cmd_phonons(args):
         print(f"\nfull results written to {out}")
 
 
-def main(argv=None):
+def build_parser():
+    """The ``argparse`` parser of the ``distortkit`` command (used by ``main`` and by the documentation)."""
     p = argparse.ArgumentParser(prog="distortkit", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp, k=True):
-        sp.add_argument("structure", help="parent structure JSON (see examples/)")
+        sp.add_argument("structure", help="parent structure: JSON (see examples/), POSCAR/CONTCAR or CIF with explicit symmetry operations")
         sp.add_argument("--tol", type=float, default=1e-3, help="atomic matching tolerance in Angstrom")
         sp.add_argument("--no-labels", action="store_true", help="skip irrep labels (faster)")
         if k:
@@ -344,19 +345,20 @@ def main(argv=None):
                             help="wavevector in the reciprocal basis of the cell (e.g. 1/2 1/2 1/2)")
             sp.add_argument("--primitive", action="store_true", help="reduce the structure to a primitive cell first (k is converted)")
 
-    sp = sub.add_parser("info", help="symmetry of the parent"); common(sp, k=False); sp.set_defaults(fn=cmd_info)
-    sp = sub.add_parser("modes", help="list irreps at k"); common(sp); sp.set_defaults(fn=cmd_modes)
+    sp = sub.add_parser("info", help="symmetry (operations, point group) and primitive cell of a structure"); common(sp, k=False); sp.set_defaults(fn=cmd_info)
+    sp = sub.add_parser("modes", help="list the irreps of the parent at one wavevector k, with labels"); common(sp); sp.set_defaults(fn=cmd_modes)
     sp = sub.add_parser("isotropy", help="isotropy subgroups of an irrep"); common(sp)
-    sp.add_argument("--irrep", type=int, required=True); sp.set_defaults(fn=cmd_isotropy)
+    sp.add_argument("--irrep", type=int, required=True, help="irrep number as listed by `modes` (1-based)"); sp.set_defaults(fn=cmd_isotropy)
     sp = sub.add_parser("distort", help="write a distorted child structure"); common(sp)
-    sp.add_argument("--irrep", type=int, required=True)
-    sp.add_argument("--subgroup", type=int, required=True)
+    sp.add_argument("--irrep", type=int, required=True, help="irrep number as listed by `modes` (1-based)")
+    sp.add_argument("--subgroup", type=int, required=True, help="isotropy subgroup number as listed by `isotropy` (1-based)")
     sp.add_argument("--amplitude", type=float, default=0.3, help="root-sum-square displacement over the supercell (A)")
     sp.add_argument("--weights", type=float, nargs="*", default=None, help="relative weight of each mode copy")
-    sp.add_argument("--format", choices=["poscar", "cif", "json"], default="poscar")
-    sp.add_argument("--out"); sp.set_defaults(fn=cmd_distort)
+    sp.add_argument("--format", choices=["poscar", "cif", "json"], default="poscar", help="output format (default poscar)")
+    sp.add_argument("--out", help="file to write (default: standard output)"); sp.set_defaults(fn=cmd_distort)
     sp = sub.add_parser("decompose", help="mode amplitudes of a child structure (JSON from `distort --format json`)")
-    common(sp); sp.add_argument("child"); sp.add_argument("--min-amp", type=float, default=1e-6)
+    common(sp); sp.add_argument("child", help="child structure (e.g. the JSON written by `distort --format json`)")
+    sp.add_argument("--min-amp", type=float, default=1e-6, help="hide modes with amplitude below this (A)")
     sp.set_defaults(fn=cmd_decompose)
     sp = sub.add_parser("compare", help="mode + strain analysis of a child structure relative to its parent")
     sp.add_argument("parent", help="high-symmetry parent (.json, POSCAR, or .cif); without symmetry information it is symmetrised first")
@@ -380,7 +382,8 @@ def main(argv=None):
     sp.add_argument("--no-save", action="store_true", help="do not write the analysis file")
     sp.add_argument("--json", action="store_true"); sp.set_defaults(fn=cmd_compare)
     sp = sub.add_parser("relate", help="how are two structures related? group-subgroup either way, or why not")
-    sp.add_argument("a"); sp.add_argument("b")
+    sp.add_argument("a", help="first structure (any supported format; any setting and atom order)")
+    sp.add_argument("b", help="second structure")
     sp.add_argument("--tol", type=float, default=1e-3, help="symmetry tolerance (A) for both structures")
     sp.add_argument("--sym-tol", type=float, default=0.02, help="tolerance for the child's symmetry (A)")
     sp.add_argument("--common", action="store_true",
@@ -486,12 +489,22 @@ cell:      --cell parent (default, undistorted lattice) | child (strain scaled w
     sp.add_argument("--json", action="store_true", help="print the JSON instead of the text report")
     sp.set_defaults(fn=cmd_phonons)
     sp = sub.add_parser("symmetrize", help="find the space group of a structure and write an idealised CIF with symmetry operations")
-    sp.add_argument("structure"); sp.add_argument("--out"); sp.add_argument("--tol", type=float, default=1e-3)
-    sp.add_argument("--symprec", type=_symprec, default="auto"); sp.add_argument("--angle-tolerance", type=float, default=5.0)
-    sp.add_argument("--method", choices=["auto", "pymatgen", "builtin"], default="auto"); sp.set_defaults(fn=cmd_symmetrize)
+    sp.add_argument("structure", help="structure to symmetrise (JSON, POSCAR/CONTCAR or CIF)")
+    sp.add_argument("--out", help="CIF to write (default: <structure>_symmetrized.cif next to the input)")
+    sp.add_argument("--tol", type=float, default=1e-3, help="symmetry tolerance of the built-in detector (A)")
+    sp.add_argument("--symprec", type=_symprec, default="auto", help="symmetry precision (A) or 'auto' (default): highest symmetry up to 0.1 A")
+    sp.add_argument("--angle-tolerance", type=float, default=5.0, help="angle tolerance in degrees (pymatgen)")
+    sp.add_argument("--method", choices=["auto", "pymatgen", "builtin"], default="auto", help="symmetry finder: pymatgen if available (auto), pymatgen, or the built-in detector"); sp.set_defaults(fn=cmd_symmetrize)
     sp = sub.add_parser("check", help="sanity-check a structure file")
-    sp.add_argument("structure"); sp.add_argument("--tol", type=float, default=1e-3)
-    sp.add_argument("--method", choices=["auto", "pymatgen", "builtin"], default="auto"); sp.set_defaults(fn=cmd_check)
+    sp.add_argument("structure", help="structure file to check (JSON, POSCAR/CONTCAR or CIF)")
+    sp.add_argument("--tol", type=float, default=1e-3, help="symmetry tolerance (A)")
+    sp.add_argument("--method", choices=["auto", "pymatgen", "builtin"], default="auto", help="symmetry finder for the space group vs tolerance table"); sp.set_defaults(fn=cmd_check)
+    return p
+
+
+def main(argv=None):
+    """Entry point of the ``distortkit`` command."""
+    p = build_parser()
     argv = _glue_negative_values(sys.argv[1:] if argv is None else list(argv))
     args = p.parse_args(argv)
     try:

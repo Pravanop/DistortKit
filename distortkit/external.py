@@ -29,4 +29,5 @@ def find_python_with(modules):
 
 
 def find_renderer_python():
+    """Path of a Python interpreter that has matplotlib and Pillow (see :func:`find_python_with`), or ``None``."""
     return find_python_with(("matplotlib", "PIL"))

@@ -11,3 +11,5 @@ iso.log
 .coverage
 .idea/
 .vscode/
+docs/_build/
+docs/_static/gallery/

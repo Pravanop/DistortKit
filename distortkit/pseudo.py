@@ -207,6 +207,16 @@ def pseudo_group(s: Structure, tol: float, scale=None, base_tol=1e-3):
 
 @dataclass
 class Rung:
+    """The pseudo-symmetry of a structure at one tolerance.
+
+    Attributes:
+        tol: Tolerance (Angstrom).
+        n_ops: Operations of the pseudo-symmetry group in the cell of the input structure.
+        ideal: The structure made exactly symmetric under that group, reduced to its primitive cell (only where the
+            symmetry first grows).
+        sg: Space group of ``ideal``.
+        new: True if the symmetry is higher than at the previous rung.
+    """
     tol: float
     n_ops: int                    # operations in the cell of the input structure (including centring translations)
     ideal: Structure = None       # idealised primitive structure with the pseudo-symmetry made exact

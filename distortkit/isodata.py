@@ -22,6 +22,8 @@ _DIR = None
 
 
 def set_data_dir(path):
+    """Use ``path`` as the folder holding the ISOTROPY label tables (``data_isotropy.txt``, ``data_irreps.txt``) instead of the bundled copy.
+    """
     global _DIR
     _DIR = os.path.abspath(path)
     get_tables.cache_clear()
@@ -41,6 +43,8 @@ def data_dir():
 
 
 def labels_available():
+    """True if the ISOTROPY label tables can be found. Without them everything works except the irrep names (modes are then called ``irrepN``).
+    """
     try:
         data_dir()
         return True
@@ -65,10 +69,12 @@ def get_tables(name):
 
 
 def ints(tables, name):
+    """Array of integers stored under ``name`` in a parsed ISOTROPY table."""
     return np.array(tables[name].split(), dtype=np.int64)
 
 
 def strings(tables, name):
+    """List of the double-quoted strings stored under ``name`` in a parsed ISOTROPY table."""
     return re.findall(r'"([^"]*)"', tables[name])
 
 

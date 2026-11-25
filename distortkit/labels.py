@@ -23,6 +23,15 @@ from .symmetry import lattice_basis
 
 @dataclass
 class IrrepLabel:
+    """The standard name of an irrep found by :meth:`distortkit.modes.ModeAnalysis.irrep_labels`.
+
+    Attributes:
+        candidates: Labels whose isotropy-subgroup fingerprint equals this irrep's, e.g. ``["R4+"]``.
+        certain: True if there is exactly one candidate. If several match, all are listed and nothing is guessed.
+        fingerprint: Sorted tuple of (child space-group number, free parameters) of the irrep's isotropy subgroups.
+        child_numbers: Space-group number of each isotropy subgroup class.
+        note: Explanation when the label is ambiguous or missing.
+    """
     candidates: list                    # labels whose fingerprint equals ours, e.g. ["R4+"]
     certain: bool                       # exactly one candidate
     fingerprint: tuple                  # sorted tuple of (child space-group number, free parameters)
@@ -31,6 +40,7 @@ class IrrepLabel:
 
     @property
     def text(self):
+        """The label to print (the only candidate, ``"A/B"`` when ambiguous, or ``"?"`` when none matches)."""
         if not self.candidates:
             return "?"
         return self.candidates[0] if self.certain else "/".join(self.candidates)

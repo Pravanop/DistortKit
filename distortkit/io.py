@@ -11,6 +11,16 @@ from .structure import Structure
 
 
 def read_structure(path, tol=1e-3):
+    """Read a structure from a file; the format is taken from the extension or the content.
+
+    Args:
+        path: ``.json`` (see :meth:`distortkit.structure.Structure.from_json`), ``.cif`` (explicit symmetry operations required) or a VASP
+            POSCAR/CONTCAR.
+        tol: Tolerance (Angstrom) for merging symmetry-equivalent atoms when a CIF lists only the asymmetric unit.
+
+    Returns:
+        :class:`~distortkit.structure.Structure`
+    """
     base = os.path.basename(path).lower()
     if base.endswith(".json"):
         return Structure.from_json(path)
@@ -21,6 +31,7 @@ def read_structure(path, tol=1e-3):
 
 # ---------------------------------------------------------------- POSCAR
 def read_poscar(path):
+    """Read a VASP POSCAR/CONTCAR (VASP 5 format with element names; direct or Cartesian coordinates)."""
     with open(path) as fh:
         lines = [ln.rstrip("\n") for ln in fh]
     scale = float(lines[1].split()[0])
@@ -118,11 +129,14 @@ def _parse_op(expr):
 
 
 def read_cif(path, tol=1e-3):
+    """Read a CIF file. It must list explicit symmetry operations (``_symmetry_equiv_pos_as_xyz`` or ``_space_group_symop_operation_xyz``); the asymmetric unit is expanded with them.
+    """
     with open(path) as fh:
         return structure_from_cif_text(fh.read(), tol)
 
 
 def structure_from_cif_text(text, tol=1e-3):
+    """Like :func:`read_cif`, from the text of the file."""
     tags, loops = _parse_cif(text)
     a, b, c = (_num(tags[f"_cell_length_{x}"]) for x in "abc")
     al, be, ga = (_num(tags[f"_cell_angle_{x}"]) for x in ("alpha", "beta", "gamma"))

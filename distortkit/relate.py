@@ -28,6 +28,7 @@ LEVELS = ((0.12, 1.0), (0.25, 1.6), (0.45, 2.4))
 
 # ====================================================================== one structure
 def reduced_formula(species):
+    """``({species: count}, g)``: the composition divided by its greatest common divisor ``g``."""
     cnt = Counter(species)
     g = 0
     for v in cnt.values():
@@ -36,12 +37,22 @@ def reduced_formula(species):
 
 
 def formula_text(species):
+    """Composition as text, e.g. ``"HfO2 (x4)"``."""
     red, g = reduced_formula(species)
     return "".join(f"{k}{v if v > 1 else ''}" for k, v in red.items()) + (f" (x{g})" if g > 1 else "")
 
 
 @dataclass
 class Side:
+    """One of the two structures being related, with its symmetry.
+
+    Attributes:
+        name: Name used in the messages.
+        structure: As given.
+        prim: Primitive cell.
+        ops: Symmetry operations of the primitive cell.
+        sg: Space group (:class:`~distortkit.spacegroup.SpaceGroupResult`) or ``None``.
+    """
     name: str
     structure: Structure
     prim: Structure
@@ -50,14 +61,18 @@ class Side:
 
     @property
     def n_prim(self):
+        """Atoms in the primitive cell."""
         return len(self.prim)
 
     @property
     def sg_text(self):
+        """Space-group label, or the number of operations if it could not be identified."""
         return self.sg.label() if self.sg is not None else f"{len(self.ops)} operations (space group not identified)"
 
 
 def make_side(name, structure, tol):
+    """Wrap a structure: reduce to the primitive cell, find its symmetry operations at tolerance ``tol`` and identify its space group.
+    """
     prim, _ = to_primitive(structure, tol)
     ops = find_symmetry(prim, tol)
     sg = None
@@ -72,6 +87,22 @@ def make_side(name, structure, tol):
 # ====================================================================== one direction
 @dataclass
 class Direction:
+    """The test of whether one structure can be the parent of the other.
+
+    Attributes:
+        parent: Name of the structure tested as parent.
+        child: Name of the other structure.
+        status: ``"subgroup"``, ``"not-subgroup"``, ``"count"`` (atom counts not an integer multiple), ``"composition"``,
+            ``"volume"``, ``"no-cell"`` (no supercell has the lattice) or ``"no-match"`` (atoms cannot be paired).
+        message: Explanation.
+        n_cells: Parent cells in the child.
+        level: ``(strain_tol, match_tol)`` at which the alignment first worked.
+        rms: Rms atomic displacement of the alignment (Angstrom).
+        max: Largest atomic displacement (Angstrom).
+        strain: Size of the strain.
+        M: Supercell matrix.
+        ops: :class:`~distortkit.subgroup.OpsCheck`.
+    """
     parent: str
     child: str
     status: str                     # subgroup | not-subgroup | count | composition | volume | no-cell | no-match
@@ -87,6 +118,7 @@ class Direction:
 
     @property
     def ok(self):
+        """True if the status is ``"subgroup"``."""
         return self.status == "subgroup"
 
 
@@ -140,6 +172,17 @@ def test_direction(par: Side, ch: Side, tol=1e-3, sym_tol=0.02, levels=LEVELS):
 # ====================================================================== result
 @dataclass
 class Relation:
+    """How two structures are related (see :func:`relate`).
+
+    Attributes:
+        a: The first :class:`Side`.
+        b: The second :class:`Side`.
+        ab: :class:`Direction` with ``a`` as the parent of ``b``.
+        ba: The reverse.
+        verdict: ``"a>b"``, ``"b>a"``, ``"isotypic"``, ``"same"``, ``"siblings"`` (a common parent was found) or ``"unrelated"``.
+        notes: Explanations and suggestions.
+        common: :class:`CommonParent` when a common parent was searched for.
+    """
     a: Side
     b: Side
     ab: Direction                  # a as the parent of b
@@ -149,6 +192,7 @@ class Relation:
     common: object = None          # CommonParent search result (see ``common_parent``), when run
 
     def report(self):
+        """The text ``distortkit relate`` prints."""
         L = []
         for s in (self.a, self.b):
             L.append(f"{s.name}: {formula_text(s.structure.species)}, {len(s.structure)} atoms in the given cell, "
@@ -264,6 +308,15 @@ def _why_not(rel):
 # ====================================================================== common parent (siblings)
 @dataclass
 class Candidate:
+    """A candidate common parent and how both structures fit under it.
+
+    Attributes:
+        source: Where it came from (a file, or the pseudo-symmetry of one structure at a tolerance).
+        parent: The candidate (:class:`Side`).
+        da: :class:`Direction` of the candidate as parent of ``a``.
+        db: The same for ``b``.
+        tol: Tolerance at which it was found (pseudo-symmetry candidates).
+    """
     source: str                     # where this parent came from ("file", "pseudo-symmetry of A at 0.30 A", ...)
     parent: Side
     da: Direction = None            # parent as the parent of A
@@ -272,15 +325,19 @@ class Candidate:
 
     @property
     def ok(self):
+        """True if both structures are subgroup distortions of the candidate."""
         return self.da is not None and self.db is not None and self.da.ok and self.db.ok
 
     @property
     def cost(self):
+        """The larger of the two rms displacements (Angstrom); infinite if the candidate is not valid."""
         return max(self.da.rms, self.db.rms) if self.ok else float("inf")
 
 
 @dataclass
 class ModeRow:
+    """One row of the side-by-side mode table: wavevector, label, dimension and the amplitude of the irrep in each structure.
+    """
     k: tuple
     label: str
     dim: int
@@ -289,6 +346,7 @@ class ModeRow:
 
     @property
     def where(self):
+        """``"both"``, ``"only A"`` or ``"only B"``."""
         if self.amp_a > 1e-9 and self.amp_b > 1e-9:
             return "both"
         return "only A" if self.amp_a > 1e-9 else "only B"
@@ -296,6 +354,18 @@ class ModeRow:
 
 @dataclass
 class CommonParent:
+    """The result of the common-parent search.
+
+    Attributes:
+        names: Names of the two structures.
+        candidates: All candidates tried, valid ones first (best first).
+        ladders: ``{name: [pseudo.Rung]}`` pseudo-symmetry of each structure.
+        chosen: The candidate used.
+        comp_a: :class:`~distortkit.compare.Comparison` of the first structure against it.
+        comp_b: The same for the second.
+        rows: ``[ModeRow]`` side-by-side mode table.
+        notes: Remarks.
+    """
     names: tuple
     candidates: list                # all candidates tried, valid ones first (cheapest first)
     ladders: dict = field(default_factory=dict)   # name -> [pseudo.Rung]
@@ -306,6 +376,7 @@ class CommonParent:
     notes: list = field(default_factory=list)
 
     def report_lines(self, min_amp=1e-3):
+        """The common-parent section of the report as a list of lines."""
         a, b = self.names
         L = ["common parent search"]
         for nm, rungs in self.ladders.items():
@@ -340,6 +411,7 @@ class CommonParent:
         return L
 
     def mode_table(self, min_amp=1e-3):
+        """The side-by-side mode table as a list of lines; modes below ``min_amp`` (Angstrom) are hidden."""
         a, b = self.names
         ca, cb = self.comp_a, self.comp_b
         L = [f"modes relative to the common parent (amplitude = root-sum-square over each structure's own supercell, A):",

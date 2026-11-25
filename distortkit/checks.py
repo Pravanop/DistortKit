@@ -23,6 +23,13 @@ ELEMENTS = set(
 
 @dataclass
 class Finding:
+    """One diagnostic produced by a check.
+
+    Attributes:
+        level: ``"error"`` (the analysis cannot be trusted or cannot run), ``"warning"`` (look at this) or ``"info"``.
+        code: Stable identifier such as ``"not-subgroup-ops"``; see :doc:`/concepts/diagnostics`.
+        message: Human-readable explanation.
+    """
     level: str          # "error" | "warning" | "info"
     code: str
     message: str
@@ -32,10 +39,12 @@ class Finding:
 
 
 def has_errors(findings):
+    """True if any finding in ``findings`` has level ``"error"``."""
     return any(f.level == "error" for f in findings)
 
 
 def format_findings(findings, min_level="info"):
+    """Findings at or above ``min_level`` (``"info"``, ``"warning"`` or ``"error"``) as text, one per line."""
     order = {"info": 0, "warning": 1, "error": 2}
     return "\n".join(str(f) for f in findings if order[f.level] >= order[min_level])
 
@@ -59,6 +68,13 @@ def symmetry_info_in_file(path):
 
 
 def check_file(path):
+    """Checks on a structure file before it is read.
+
+    Looks at whether it exists and is non-empty, guesses the format, and notes whether it carries explicit symmetry operations.
+
+    Returns:
+        list of :class:`Finding`.
+    """
     f = []
     name = os.path.basename(path)
     if not os.path.isfile(path):
@@ -97,6 +113,16 @@ def _min_distance(s):
 
 
 def check_structure(s: Structure, name="structure"):
+    """Checks on a :class:`~distortkit.structure.Structure`: element symbols, singular or very skewed cell, left-handed cell,
+    coordinates outside [0, 1), overlapping or very close atoms.
+
+    Args:
+        s: The structure.
+        name: How to call it in the messages (``"parent"``, ``"child"``).
+
+    Returns:
+        list of :class:`Finding`.
+    """
     f = []
     if len(s) == 0:
         return [Finding("error", "no-atoms", f"{name} has no atoms")]

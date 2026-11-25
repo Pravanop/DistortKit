@@ -32,6 +32,21 @@ from .structure import Structure
 
 @dataclass
 class ModeEntry:
+    """A mode of a saved analysis.
+
+    Attributes:
+        id: ``m1``, ``m2`` ... by decreasing amplitude.
+        name: Label (``"GM2-"``) or ``"irrepN"``.
+        candidates: Candidate labels when the label is ambiguous.
+        k: Wavevector (strings).
+        irrep: Irrep index.
+        dim: Irrep dimension.
+        amplitude: Amplitude (Angstrom).
+        species: Species that move.
+        subgroup: Isotropy subgroup the direction fits.
+        leads_to: Child space group it leads to.
+        field: ``(n_prim, n_cells, 3)`` displacement carried by the mode (Angstrom).
+    """
     id: str
     name: str                     # label text such as "GM2-" (or "irrep8" when no label is known)
     candidates: list
@@ -46,6 +61,7 @@ class ModeEntry:
 
     @property
     def text(self):
+        """The label to show (all candidates joined by ``/`` when ambiguous)."""
         if self.candidates and len(self.candidates) > 1:
             return "/".join(self.candidates)
         return self.name
@@ -53,6 +69,8 @@ class ModeEntry:
 
 @dataclass
 class AtomEntry:
+    """An atom of the child supercell in a saved analysis: label (``Hf1``), species, indices ``a`` (primitive atom) and ``c`` (cell), Wyckoff site index and letter.
+    """
     label: str
     species: str
     a: int
@@ -62,6 +80,7 @@ class AtomEntry:
 
 
 class SelectionError(ValueError):
+    """A mode, atom or part selection that cannot be understood or selects nothing."""
     pass
 
 
@@ -69,6 +88,23 @@ _PART = re.compile(r"^(?P<mode>[^:*=\[]+?)\s*(?::\s*(?P<atoms>[^*=]*?))?\s*(?:(?
 
 
 class Freezer:
+    """A saved analysis (the file written by ``compare``), ready to build structures from.
+
+    Load it with :meth:`load`, look at what can be selected with :meth:`legend`, and build structures with :meth:`build`.
+    A selection is a list of *parts* ``MODE[:ATOMS][*SCALE | =AMPLITUDE]`` (see :doc:`/guide/freeze`).
+
+    Attributes:
+        parent: The primitive parent (:class:`~distortkit.structure.Structure`).
+        M: Child supercell matrix in the parent primitive basis.
+        N: Number of parent cells in the child.
+        cells: Integer translations of the child's cells.
+        strain: The child's 3x3 strain.
+        sites: Wyckoff sites of the parent's atoms.
+        atoms: ``[AtomEntry]`` in the legend's order.
+        modes: ``[ModeEntry]``, largest first.
+        rest: Displacement not in any listed mode, ``(n_prim, n_cells, 3)``.
+        total: The child's whole displacement, ``(n_prim, n_cells, 3)``.
+    """
     def __init__(self, doc):
         self.doc = doc
         p = doc["parent"]
@@ -99,6 +135,7 @@ class Freezer:
     # ------------------------------------------------------------------ io
     @classmethod
     def load(cls, path):
+        """Read an analysis file written by ``distortkit compare`` (or :meth:`distortkit.compare.Comparison.save`)."""
         with open(path) as fh:
             doc = json.load(fh)
         if doc.get("format") not in ("distortkit-analysis", "isodistort_py-analysis"):
@@ -107,6 +144,8 @@ class Freezer:
 
     # ------------------------------------------------------------------ legend
     def legend(self):
+        """Text listing the modes, Wyckoff sites and atoms of the analysis and how to select them (what ``distortkit show`` prints).
+        """
         d = self.doc
         pg = d.get("parent_space_group")
         cg = d.get("child_space_group")
@@ -148,6 +187,8 @@ class Freezer:
 
     # ------------------------------------------------------------------ resolving selections
     def mode_by_ref(self, ref):
+        """The mode with this id (``m1``), label (``GM2-``) or candidate label; raises :class:`SelectionError` if unknown or ambiguous.
+        """
         r = ref.strip()
         low = r.lower()
         hits = [m for m in self.modes if m.id.lower() == low]
@@ -163,6 +204,8 @@ class Freezer:
         return hits[0]
 
     def mode_field(self, ref):
+        """Displacement field of a mode reference, or of ``all`` (every listed mode), ``rest`` or ``child`` (everything).
+        """
         low = ref.strip().lower()
         if low == "all":
             return sum((m.field for m in self.modes), np.zeros_like(self.total))
@@ -239,6 +282,8 @@ class Freezer:
         return f
 
     def field(self, parts, atoms=None, exclude=None, scale=1.0):
+        """Sum of the parts' displacement fields times ``scale``; ``atoms`` / ``exclude`` restrict every part to (or leave out) those atoms.
+        """
         f = np.zeros_like(self.total)
         for p in parts:
             f = f + self.part_field(p, atoms, exclude)
@@ -276,6 +321,8 @@ class Freezer:
 
     # ------------------------------------------------------------------ enumerations
     def mode_refs(self, modes=None):
+        """Mode ids for a list of references (``None`` or ``["all"]`` means every listed mode; ``rest`` and ``child`` are kept).
+        """
         if modes is None or modes == ["all"]:
             return [m.id for m in self.modes]
         out = []
@@ -284,6 +331,7 @@ class Freezer:
         return out
 
     def display_name(self, ref):
+        """Label of a mode reference (``all``, ``rest`` and ``child`` are returned as they are)."""
         low = ref.lower()
         if low in ("all", "rest", "child"):
             return low
@@ -292,6 +340,7 @@ class Freezer:
 
 # ====================================================================== writing files
 def slug(text):
+    """``text`` made safe for a file name."""
     return re.sub(r"[^A-Za-z0-9.+-]+", "_", text).strip("_")
 
 
@@ -329,6 +378,8 @@ def write_structure(structure, path, fmt, title, tol=1e-3):
 
 @dataclass
 class Recipe:
+    """One structure to build: a name for the files, the parts to freeze, optional atom selections and a description.
+    """
     name: str                     # short readable name used in file names
     parts: list
     atoms: str = None
@@ -478,7 +529,7 @@ def mcif_text(fz, field, title, arrow_scale=1.0, min_disp=1e-6):
 
     VESTA draws moments as arrows, so opening the file shows how the atoms move in the selected mode(s).  The
     vectors are in Angstrom (times ``arrow_scale``) and are written as components along the unit vectors of the
-    supercell axes (``_atom_site_moment.crystalaxis_x/y/z``).  Atoms with |u| < ``min_disp`` get no vector.
+    supercell axes (``_atom_site_moment.crystalaxis_x/y/z``).  Atoms displaced by less than ``min_disp`` get no vector.
     """
     A = fz.parent.lattice
     P = fz.M @ A                                                   # supercell lattice (rows), parent frame

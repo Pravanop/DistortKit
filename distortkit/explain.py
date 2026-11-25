@@ -84,9 +84,12 @@ class FieldGroup:
 
     # -------------------------------------------------------------- elements
     def split(self, e):
+        """Split an element number into (operation index, translation index)."""
         return divmod(int(e), self.N)
 
     def act(self, F, e):
+        """The displacement array ``F`` after the group element ``e``: atoms move to their images and the vectors rotate.
+        """
         oi, c0 = self.split(e)
         out = np.empty_like(F)
         cidx = self.ADD[self.cell_base[oi], c0]
@@ -94,6 +97,7 @@ class FieldGroup:
         return out
 
     def mult(self, e1, e2):
+        """The element ``e1 * e2`` (apply ``e2`` first)."""
         key = (e1, e2)
         if key in self._mult:
             return self._mult[key]
@@ -117,10 +121,12 @@ class FieldGroup:
 
     # -------------------------------------------------------------- fields
     def deviations(self, F):
-        """For every element the largest atom mismatch |e.F - F| (Angstrom)."""
+        """For every element ``e`` the largest atom mismatch between ``e.F`` and ``F`` (Angstrom)."""
         return np.array([np.linalg.norm(self.act(F, e) - F, axis=2).max() for e in range(self.n_el)])
 
     def project(self, F, elements):
+        """Average of ``F`` over the group elements ``elements``: the part of the displacement the subgroup allows.
+        """
         acc = np.zeros_like(F)
         for e in elements:
             acc += self.act(F, e)
@@ -186,6 +192,18 @@ def _norm2(F):
 # ====================================================================== 1. ladder
 @dataclass
 class LadderRung:
+    """The symmetry of the whole displacement pattern at one tolerance.
+
+    Attributes:
+        tol: Tolerance (Angstrom).
+        n_el: Elements of the group (operations times supercell translations).
+        sg: Space group of the group (:class:`~distortkit.spacegroup.SpaceGroupResult`, or ``None``).
+        explained: Share of the squared displacement the group allows (0 to 1).
+        resid_rss: Displacement that breaks the group (root-sum-square, Angstrom).
+        resid_rms: The same per atom.
+        breaks: ``[(mode id, name, amplitude, part that breaks the group)]`` for the modes that carry the remainder.
+        group: The elements.
+    """
     tol: float
     n_el: int                  # operations of the group, counting supercell translations
     sg: object                 # spacegroup.SpaceGroupResult of the group (None if not identified)
@@ -229,6 +247,17 @@ def ladder(fz, tols=DEFAULT_TOLS, G=None, min_amp=1e-3):
 # ====================================================================== 2. cascade
 @dataclass
 class Role:
+    """What a mode does in the symmetry cascade.
+
+    Attributes:
+        id: Mode id (``m1`` ...).
+        name: Label.
+        amplitude: Amplitude (Angstrom).
+        role: ``"fully-symmetric"``, ``"primary"``, ``"allowed"`` or ``"independent"``.
+        level: Cascade level at which the role is decided (0 for fully symmetric modes).
+        invariant: Share of the mode's squared amplitude that the group before it allows.
+        by: Ids of the drivers that allow the mode.
+    """
     id: str
     name: str
     amplitude: float
@@ -240,6 +269,16 @@ class Role:
 
 @dataclass
 class Level:
+    """One step of the cascade: a driver mode and the symmetry kept after it.
+
+    Attributes:
+        index: Level number (1 = the primary mode).
+        driver: Id of the driver mode.
+        driver_name: Its label.
+        n_el: Elements of the group kept.
+        sg: Its space group.
+        allowed: :class:`Role` of the modes that become allowed at this level.
+    """
     index: int
     driver: str
     driver_name: str
@@ -250,6 +289,16 @@ class Level:
 
 @dataclass
 class Cascade:
+    """The result of :func:`cascade`.
+
+    Attributes:
+        roles: ``{mode id: Role}``.
+        levels: ``[Level]`` from the primary mode on.
+        child_n_el: Elements of the child's own group.
+        child_sg: Its space group.
+        final_n_el: Elements left after the last level.
+        notes: Remarks (e.g. when the listed modes leave more symmetry than the child has).
+    """
     roles: dict
     levels: list
     child_n_el: int
@@ -259,6 +308,7 @@ class Cascade:
 
 
 def invariant_share(G, F, els):
+    """Share (0 to 1) of the squared amplitude of the field ``F`` that the group elements ``els`` allow."""
     n = _norm2(F)
     return 1.0 if n < 1e-24 else _norm2(G.project(F, els)) / n
 
@@ -326,10 +376,24 @@ def cascade(fz, primary=None, allowed_share=0.95, opd_tol=0.05, min_amp=1e-3, G=
 
 # ====================================================================== text
 def sg_text(sg):
+    """Label of a space-group result, or a placeholder when it could not be identified."""
     return sg.label() if sg is not None else "(space group not identified)"
 
 
 def report(fz, tols=DEFAULT_TOLS, primary=None, allowed_share=0.95, opd_tol=0.05, min_amp=0.02):
+    """Both tables of ``distortkit explain`` for an analysis.
+
+    Args:
+        fz: A loaded analysis (:class:`~distortkit.freeze.Freezer`).
+        tols: Tolerances (Angstrom) of the symmetry ladder.
+        primary: Modes to treat as the drivers, in order (default: the largest mode that the symmetry kept so far does not allow).
+        allowed_share: Share of a mode's squared amplitude a group must permit for the mode to count as allowed by it.
+        opd_tol: Fraction of a mode's largest displacement an operation may move an atom by and still count as leaving it unchanged.
+        min_amp: Modes below this amplitude (Angstrom) are ignored.
+
+    Returns:
+        ``(text, ladder, cascade)``: the report, the list of :class:`LadderRung` and the :class:`Cascade`.
+    """
     G = FieldGroup(fz.parent, fz.M, fz.cells)
     pg = fz.doc.get("parent_space_group")
     L = [f"parent {pg['symbol']} (#{pg['number']}); the child's {fz.N}-cell supercell is invariant under {len(G.ops)} of its "

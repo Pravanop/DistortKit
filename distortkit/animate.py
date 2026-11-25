@@ -38,6 +38,7 @@ COLOR = dict(H="FFFFFF", Li="CC80FF", Be="C2FF00", B="FFB5B5", C="909090", N="30
 
 
 def element(species):
+    """Chemical element symbol at the start of a species label (``'Hf1'`` -> ``'Hf'``)."""
     import re
     m = re.match(r"[A-Z][a-z]?", species)
     return m.group(0) if m else species

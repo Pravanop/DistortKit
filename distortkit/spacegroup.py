@@ -25,6 +25,19 @@ DEN = 24                       # denominator limit when rationalising translatio
 
 @dataclass
 class SpaceGroupResult:
+    """A space group identified from a set of operations, with the transformation to the standard setting.
+
+    Attributes:
+        number: International Tables number (1-230).
+        symbol: Short Hermann-Mauguin symbol in the default setting, e.g. ``"Pnma"``.
+        full_symbol: Full symbol.
+        schoenflies: Schoenflies symbol.
+        point_group: Point group.
+        P: Conventional basis vectors (columns) in terms of the primitive basis (integers).
+        p: Origin shift into the standard setting (fractions of the conventional cell).
+        centering: Centring letter (P, A, B, C, I, F or R).
+        n_ops_conventional: Operations in the conventional cell.
+    """
     number: int
     symbol: str                # short Hermann-Mauguin symbol (default ITA setting)
     full_symbol: str
@@ -36,6 +49,7 @@ class SpaceGroupResult:
     n_ops_conventional: int
 
     def label(self):
+        """``"Pnma (#62)"``-style label."""
         return f"{self.symbol} (#{self.number})"
 
 

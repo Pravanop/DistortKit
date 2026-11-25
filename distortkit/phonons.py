@@ -74,6 +74,7 @@ class BandData:
 
     @property
     def structure(self):
+        """The primitive cell as a :class:`~distortkit.structure.Structure`."""
         return Structure(self.lattice, self.frac, self.species)
 
 
@@ -184,12 +185,26 @@ class SubgroupInfo:
     number: int = None
 
     def to_dict(self):
+        """Plain-data form for JSON."""
         return dict(index=self.index, opd=self.opd, fix_dim=self.fix_dim, point_group=self.point_group,
                     n_conjugates=self.n_conjugates, space_group=self.space_group, number=self.number)
 
 
 @dataclass
 class IrrepInfo:
+    """An irrep of a wavevector star with the child symmetries it can lead to.
+
+    Attributes:
+        index: DistortKit irrep index within the star.
+        label: Standard label (``"X2-"``) or ``None``.
+        label_certain: False if several labels share the fingerprint.
+        dim: Dimension.
+        kind: ``"real"``, ``"complex"`` or ``"quaternionic"``.
+        species: Species that carry it.
+        subgroups: ``[SubgroupInfo]`` isotropy subgroups.
+        note: Remark.
+        described: False until its subgroups are listed (analyses are lazy).
+    """
     index: int
     label: str                     # standard label ("X2-") or None
     label_certain: bool
@@ -201,6 +216,7 @@ class IrrepInfo:
     described: bool = True         # False until its child symmetries are listed and it is named (lazy analyses)
 
     def to_dict(self):
+        """Plain-data form for JSON."""
         return dict(index=self.index, label=self.label, label_certain=self.label_certain, dim=self.dim, kind=self.kind,
                     species=self.species, note=self.note, described=self.described, subgroups=[s.to_dict() for s in self.subgroups])
 
@@ -216,9 +232,11 @@ class StarInfo:
     irreps: list                   # [IrrepInfo]
 
     def irrep(self, index):
+        """The :class:`IrrepInfo` with this index."""
         return next(i for i in self.irreps if i.index == index)
 
     def to_dict(self):
+        """Plain-data form for JSON."""
         return dict(k=list(self.k), star_size=self.star_size, n_cells=self.n_cells, parent=self.parent,
                     irreps=[i.to_dict() for i in self.irreps])
 
@@ -234,12 +252,32 @@ class Snapshot:
     residual: float = None         # misfit of the direction to that subgroup (relative)
 
     def to_dict(self):
+        """Plain-data form for JSON."""
         return dict(part=self.part, share=round(self.share, 6), opd=self.opd, residual=self.residual,
                     subgroup=self.subgroup.to_dict() if self.subgroup else None)
 
 
 @dataclass
 class ModeSymmetry:
+    """The symmetry of one phonon (one band at one q-point).
+
+    Attributes:
+        q_index: Index of the q-point in the band file.
+        band: Band number, 0-based, in order of ascending frequency.
+        freq: Frequency (THz); negative means imaginary.
+        irrep: DistortKit irrep index within the star.
+        label: Standard label of the irrep it belongs to.
+        dim: Dimension of that irrep.
+        weight: Fraction of the displacement that lies in that irrep.
+        outside: Fraction outside every irrep of the star (should be about 0).
+        weights: ``{irrep index: fraction}`` for every irrep above 0.1 %.
+        snapshots: ``[Snapshot]`` real and imaginary parts, each with its direction and isotropy subgroup.
+        degenerate_with: Other bands at this q-point within the numerical tolerance.
+        rigid: True for a rigid translation (acoustic mode at q = 0).
+        adapted: True if the eigenvector was rotated inside its degenerate level into a symmetry-adapted basis.
+        eigenvector: The eigenvector actually analysed (set when adapted).
+        detailed: False if only the irrep and its weight were asked for.
+    """
     q_index: int
     band: int                      # 0-based, in the order of the file (ascending frequency)
     freq: float                    # THz
@@ -258,9 +296,11 @@ class ModeSymmetry:
 
     @property
     def clean(self):
+        """True if the mode lies (above 98 %) in one irrep and nothing is outside every irrep."""
         return self.weight > 0.98 and self.outside < 1e-6
 
     def to_dict(self):
+        """Plain-data form for JSON."""
         return dict(band=self.band, freq=round(float(self.freq), 6), irrep=self.irrep, label=self.label, dim=self.dim,
                     weight=round(self.weight, 6), outside=float(f"{self.outside:.3g}"),
                     weights={str(k): round(v, 6) for k, v in self.weights.items()},
@@ -433,6 +473,21 @@ class PhononSymmetry:
         return z.reshape(n * ma.n_cells, 3)
 
     def classify_mode(self, q, e, *, q_index=0, band=0, freq=0.0, masses=None, basis_phase=True, detail=True):
+        """The irrep and isotropy subgroup of one phonon.
+
+        Args:
+            q: Wavevector in the primitive reciprocal basis.
+            e: Eigenvector, shape ``(natom, 3)``, complex.
+            q_index: Index of the q-point, stored in the result.
+            band: Band number, stored in the result.
+            freq: Frequency (THz), stored in the result.
+            masses: Atomic masses; eigenvectors are divided by ``sqrt(mass)`` when given.
+            basis_phase: True if the eigenvector's phase includes the atomic positions (phonopy's convention).
+            detail: False to compute only the irrep and its weight.
+
+        Returns:
+            :class:`ModeSymmetry`
+        """
         ma, info = self.star(q)
         z = self.field(ma, q, e, masses=masses, basis_phase=basis_phase)
         # at q = 0 an acoustic mode moves every atom the same way: that only translates the crystal, so its space group is unchanged
@@ -746,6 +801,7 @@ def report(result, *, subgroups=True, only=None):
 
 
 def save(result, path):
+    """Write the result to a JSON file; returns its absolute path."""
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(result, fh, indent=1)
     return os.path.abspath(path)

@@ -54,6 +54,19 @@ print(json.dumps(out))
 
 @dataclass
 class SymmetryResult:
+    """The outcome of :func:`symmetrize`.
+
+    Attributes:
+        structure: The idealised structure with explicit symmetry.
+        cif_text: CIF text with the symmetry operations listed.
+        number: Space-group number found.
+        symbol: Space-group symbol.
+        point_group: Point group.
+        method: ``"pymatgen"`` or ``"builtin"``.
+        table: ``[(symprec, number, symbol)]``: the space group found at each tolerance.
+        cif_path: Where the CIF was written, if it was.
+        notes: Remarks (e.g. which ``symprec`` was chosen automatically).
+    """
     structure: Structure                 # idealised structure with symmetry (parsed back from the CIF)
     cif_text: str
     number: int
