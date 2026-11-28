@@ -38,6 +38,8 @@ rather than as explicit polynomials in a standard basis, and does not include st
 
 - Only q-points whose star fits in `--max-cells` primitive cells (16 by default) are analysed.
 - Irreps larger than `--max-dim` (6) have their subgroups listed only on request, because that can take minutes.
+- A degenerate level is judged by the symmetry of its whole subspace, to within 0.1 %. A noisy level that is only roughly along
+  a special direction is reported with the lower, more general symmetry (see [Degenerate levels](../guide/phonons.md#degenerate-levels)).
 - The trigonal (R3m, (a,a,a)-type) child of a cubic F-lattice parent cannot be named yet; those subgroups are listed as
   "unidentified" with their point group.
 

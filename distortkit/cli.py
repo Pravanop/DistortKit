@@ -479,7 +479,7 @@ cell:      --cell parent (default, undistorted lattice) | child (strain scaled w
     sp.add_argument("--qpoints", help="only these q-points (1-based numbers as printed, comma separated), e.g. 5,15")
     sp.add_argument("--max-cells", type=int, default=16, help="skip q-points whose star needs a larger supercell (default 16)")
     sp.add_argument("--tol", type=float, default=1e-3, help="atomic matching tolerance in Angstrom")
-    sp.add_argument("--opd-tol", type=float, default=0.05, help="how closely a mode's direction must match an isotropy subgroup (default 0.05)")
+    sp.add_argument("--opd-tol", type=float, default=0.05, help="how closely a single (non-degenerate) mode's direction must match an isotropy subgroup (default 0.05); degenerate levels are judged to 0.001")
     sp.add_argument("--max-dim", type=int, default=6, help="do not enumerate isotropy subgroups of irreps larger than this (they can take minutes); default 6")
     sp.add_argument("--no-labels", action="store_true", help="skip standard irrep labels (faster)")
     sp.add_argument("--no-mass-scale", action="store_true", help="the eigenvectors are already displacements (do not divide by sqrt(mass))")

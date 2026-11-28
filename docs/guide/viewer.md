@@ -17,7 +17,8 @@ browser**: files you open are never uploaded.
 
 ## The Symmetry section
 
-Pick a mode, open **Symmetry** and press **Analyse this mode**. The viewer reports the mode's irrep (X₂⁻, with its dimension
+Pick a mode, open **Symmetry** and press **Analyse this mode**. For a degenerate mode the symmetry is that of the whole
+degenerate level, judged tightly (see [Degenerate levels](phonons.md#degenerate-levels)). The viewer reports the mode's irrep (X₂⁻, with its dimension
 and the atoms it moves), the child space group that freezing it in leads to, whether the mode is unstable (only unstable
 modes drive a transition), and the full list of child symmetries that irrep allows.
 

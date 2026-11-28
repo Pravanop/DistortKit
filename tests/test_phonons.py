@@ -281,6 +281,126 @@ class TestLazyAnalysis(unittest.TestCase):
         self.assertEqual([self.core(b["snapshots"]) for b in res["bands"]], [self.core(self.full[b]["snapshots"]) for b in range(9)])
 
 
+class TestDegenerateDirections(unittest.TestCase):
+    """Which vectors of a degenerate level one looks at is arbitrary, so the answer may not depend on it: not on how the
+    file mixes them, not on the internal irrep basis, not on numerical noise.  (A loose fit of an arbitrary vector once
+    gave different child symmetries for the X5+ doublet in different runs, and missed that the doublet contains Pnnm directions.)"""
+
+    DOUBLET = (5, 6)                     # bands 6 and 7 of the X point: X5+, a doublet that contains two Pnnm directions
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bd = ph.read_band_yaml(BAND)
+        cls.ps = ph.PhononSymmetry(cls.bd.structure, labels=False)
+        cls.ref = cls.ps.classify(cls.bd.qpts[X], cls.bd.eig[X], cls.bd.freq[X], masses=cls.bd.masses)
+
+    @staticmethod
+    def numbers(modes):
+        return [[sn.subgroup.number if sn.subgroup else None for sn in m.snapshots] for m in modes]
+
+    def classify(self, eig):
+        return self.ps.classify(self.bd.qpts[X], eig, self.bd.freq[X], masses=self.bd.masses)
+
+    def test_mixing_the_vectors_of_a_degenerate_level_changes_nothing(self):
+        rng = np.random.default_rng(0)
+        levels = [(1, 2), (5, 6), (7, 8)]
+        for _ in range(8):
+            eig = np.array(self.bd.eig[X])
+            for a, b in levels:                                          # an arbitrary real rotation within each level
+                t = rng.uniform(0, 2 * np.pi)
+                ea, eb = eig[a].copy(), eig[b].copy()
+                eig[a], eig[b] = np.cos(t) * ea + np.sin(t) * eb, -np.sin(t) * ea + np.cos(t) * eb
+            self.assertEqual(self.numbers(self.classify(eig)), self.numbers(self.ref))
+
+    def test_many_noisy_rotated_lattices_give_the_same_symmetries(self):
+        s = self.bd.structure
+        for seed in (1, 2, 3, 8, 10, 28, 29, 31):                        # 8, 10, 28 and 29 used to give another symmetry
+            rng = np.random.default_rng(seed)
+            rot = np.linalg.qr(rng.normal(size=(3, 3)))[0]
+            rot *= np.sign(np.linalg.det(rot))
+            lat = (s.lattice + 3e-7 * np.abs(s.lattice).max() * rng.normal(size=(3, 3))) @ rot.T
+            ps = ph.PhononSymmetry(ph.Structure(lat, s.frac, s.species), labels=False)
+            modes = ps.classify(self.bd.qpts[X], self.bd.eig[X] @ rot.T, self.bd.freq[X], masses=self.bd.masses)
+            self.assertEqual(self.numbers(modes), self.numbers(self.ref), f"seed {seed}")
+
+    def test_the_special_directions_of_a_doublet_are_found_exactly(self):
+        # spglib agrees (test_predictions_agree_with_spglib freezes these very vectors)
+        for b in self.DOUBLET:
+            sn = self.ref[b].snapshots[0]
+            self.assertEqual((sn.subgroup.number, sn.subgroup.fix_dim), (58, 1))
+            self.assertLess(sn.residual, 1e-8)
+
+    def test_special_directions_do_not_depend_on_the_basis(self):
+        ma, info = self.ps.star(self.bd.qpts[X])
+        ir = next(i for i in ma.irreps if i.index == self.ref[1].irrep)     # X5-: its doublet holds two special directions
+        self.ps.ensure_described(ma, info, ir.index)
+        isos = [i for i in ma.isotropy_subgroups(ir) if i.fix_dim == 1]
+        special = isos[0].fix_basis[0] / np.linalg.norm(isos[0].fix_basis[0])
+        rng = np.random.default_rng(4)
+        other = rng.normal(size=ir.dim)
+        other -= (other @ special) * special
+        S = np.array([special, other / np.linalg.norm(other)])            # a level containing one special direction
+        first = None
+        for _ in range(6):
+            t = rng.uniform(0, 2 * np.pi)
+            mix = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]]) @ S
+            dirs, subs = ph._special_directions(ma, ir, mix)
+            self.assertEqual(len(dirs), 2)
+            np.testing.assert_allclose(dirs @ dirs.T, np.eye(2), atol=1e-9)
+            self.assertEqual(subs[0].fix_dim, 1)                           # the special direction is found, first
+            got = [(len(i.op_indices), i.fix_dim) for i in subs]
+            first = first or got
+            self.assertEqual(got, first)
+
+    def test_a_direction_only_near_a_special_one_is_not_upgraded(self):
+        ma, info = self.ps.star(self.bd.qpts[X])
+        ir = next(i for i in ma.irreps if i.index == self.ref[1].irrep)
+        self.ps.ensure_described(ma, info, ir.index)
+        iso = next(i for i in ma.isotropy_subgroups(ir) if i.fix_dim == 1)
+        special = iso.fix_basis[0] / np.linalg.norm(iso.fix_basis[0])
+        rng = np.random.default_rng(6)
+        off = rng.normal(size=ir.dim)
+        off -= (off @ special) * special
+        near = special + 0.01 * off / np.linalg.norm(off)                 # 1 % away: within opd_tol, not within DEGENERATE_TOL
+        dirs, subs = ph._special_directions(ma, ir, near[None, :] / np.linalg.norm(near))
+        self.assertLess(len(subs[0].op_indices), len(iso.op_indices))
+
+
+class TestDegenerateTripletsAtGamma(unittest.TestCase):
+    """Zone-centre triplets of fluorite: the polar-type GM4- and the GM5+ of the oxygens."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bd = ph.read_band_yaml(BAND)
+        cls.ps = ph.PhononSymmetry(cls.bd.structure, labels=False)
+        q, e, f = cls.bd.qpts[0], cls.bd.eig[0], cls.bd.freq[0]
+        cls.modes = cls.ps.classify(q, e, f, masses=cls.bd.masses)
+
+    def test_rigid_translations_have_no_subgroup(self):
+        rigid = [m for m in self.modes if m.rigid]
+        self.assertEqual(len(rigid), 3)
+        for m in rigid:
+            self.assertEqual([sn.subgroup for sn in m.snapshots], [None] * len(m.snapshots))
+
+    def test_triplets_give_exact_special_directions(self):
+        got = [[sn.subgroup.number for sn in m.snapshots] for m in self.modes[3:9]]
+        # GM4- along the three four-fold axes (I4mm); GM5+: the three-fold direction first (R-3m), then two C2/m
+        self.assertEqual(got, [[107], [107], [107], [166], [12], [12]])
+        for m in self.modes[3:9]:
+            self.assertLess(m.snapshots[0].residual, 1e-8)
+
+    @unittest.skipUnless(__import__("importlib").util.find_spec("spglib"), "needs spglib")
+    def test_triplets_agree_with_spglib(self):
+        import spglib
+        ma, _ = self.ps.star(self.bd.qpts[0])
+        numbers = {s: i + 1 for i, s in enumerate(dict.fromkeys(self.bd.species))}
+        for m in self.modes[3:9]:
+            z = self.ps.field(ma, self.bd.qpts[0], m.eigenvector, masses=self.bd.masses)
+            child = ma.child_structure(z.real / np.linalg.norm(z.real), 0.05 * np.sqrt(len(z)))
+            cell = (child.lattice, child.frac, [numbers[s] for s in child.species])
+            self.assertEqual(spglib.get_symmetry_dataset(cell, symprec=1e-3).number, m.snapshots[0].subgroup.number, f"band {m.band + 1}")
+
+
 class TestLatticeFromADftCode(unittest.TestCase):
     """phonopy files carry lattices with numerical noise (~1e-7 relative) and arbitrary orientation; neither may change the answer."""
 

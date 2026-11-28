@@ -57,7 +57,9 @@ large for this analysis and are reported as "not analysed" with the reason.
 
 *Use symmetry-adapted modes* (on by default, once a q-point has been analysed) swaps the file's eigenvectors for symmetry-adapted
 ones in degenerate levels. A phonon code writes an arbitrary mixture there, so one band can be a blend of two irreps; the adapted modes
-are one irrep each, and a rigid translation (an acoustic mode at Γ) is reported as changing nothing.
+are one irrep each, and a rigid translation (an acoustic mode at Γ) is reported as changing nothing. The child symmetry of a degenerate
+mode is that of the whole level, judged to 0.1 % (not the 5 % used for single modes), so it does not depend on the file's arbitrary mixture;
+a level that is only roughly along a special direction is reported with the lower, general symmetry.
 
 The same analysis is available from the command line, which suits many files or q-points (`distortkit phonons band.yaml`, see
 [Symmetry of phonons](https://pravanop.github.io/DistortKit/docs/guide/phonons.html)). Its JSON can be opened with **Open a precomputed symmetry file…** (or together with the `band.yaml`); it is refused if it was

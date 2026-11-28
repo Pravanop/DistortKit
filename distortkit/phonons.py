@@ -42,6 +42,72 @@ from .structure import Structure
 from .symmetry import find_symmetry
 
 
+# Degenerate levels only.  A direction inside a degenerate level counts as having a symmetry when it lies this close to the
+# subspace that symmetry leaves unchanged (sine of the angle).  Much tighter than ``opd_tol``: which vectors of a degenerate
+# level one looks at is a free choice, so a loose fit would report whatever higher symmetry an arbitrary vector happens to
+# be near, and tiny numerical noise would change the answer.  See ``_special_directions``.
+DEGENERATE_TOL = 1e-3
+
+
+def _intersect(S, F, tol):
+    """Orthonormal basis (rows) of the vectors of span(``S``) that lie in span(``F``), both given by orthonormal rows, to
+    within ``tol`` (sine of the principal angle).  Uses only the two subspaces, so it does not depend on their bases."""
+    u, cos, _ = np.linalg.svd(S @ F.T)
+    k = int(np.sum(np.sqrt(np.clip(1.0 - cos**2, 0.0, None)) < tol))       # singular values come largest first
+    return u[:, :k].T @ S
+
+
+def _images(ir, iso):
+    """The distinct subspaces (orthonormal rows) fixed by the conjugates of an isotropy subgroup of irrep ``ir``."""
+    F = np.linalg.qr(iso.fix_basis.T)[0].T
+    seen = []
+    for rho in ir.rho:
+        G = F @ rho.T
+        P = G.T @ G
+        if not any(np.abs(P - Q).max() < 1e-6 for Q, _ in seen):
+            seen.append((P, G))
+    return [G for _, G in seen]
+
+
+def _special_directions(ma, ir, S, tol=DEGENERATE_TOL):
+    """Orthonormal directions spanning the subspace ``S`` (orthonormal rows) of irrep space, chosen by symmetry.
+
+    The eigenvectors of a degenerate level span ``S``; any basis of it is as good as any other physically.  Directions are
+    taken from the intersections of ``S`` with the fixed subspaces of the isotropy subgroups, the most symmetric first, so
+    that special directions (which freeze in to a higher symmetry) are listed when the level contains them.  What is left
+    over has no more symmetry than the generic vector of its own subgroup, whichever basis is used.
+
+    Returns ``(directions, subgroups)``: for each direction the isotropy subgroup it belongs to (``None`` if none).  The
+    symmetry is decided here, from the subspaces, and is not fitted again afterwards.
+    """
+    def rank(iso):
+        sg = iso.space_group
+        return (-len(iso.op_indices), iso.fix_dim, sg.number if sg is not None else 0, iso.point_group)
+
+    rest = np.array(S, float)
+    dirs, subs = [], []
+    for iso in sorted(ma.isotropy_subgroups(ir), key=rank):
+        for F in _images(ir, iso):
+            if not len(rest):
+                break
+            hit = _intersect(rest, F, tol)
+            if not len(hit):
+                continue
+            dirs += list(hit)
+            subs += [iso] * len(hit)
+            Q = np.linalg.qr(rest @ hit.T, mode="complete")[0]
+            rest = Q[:, len(hit):].T @ rest                       # what of S is orthogonal to the directions taken
+    dirs += list(rest)
+    subs += [None] * len(rest)
+    return np.array(dirs), subs
+
+
+def _distance_to(ir, iso, c):
+    """Relative distance of the direction ``c`` from the nearest conjugate of the subspace ``iso`` fixes."""
+    n = np.linalg.norm(c)
+    return float(min(np.linalg.norm(c - G.T @ (G @ c)) for G in _images(ir, iso)) / n)
+
+
 class Unclassifiable(ValueError):
     """The q-point cannot be analysed (too large a supercell, not a simple fraction, ...)."""
 
@@ -472,7 +538,8 @@ class PhononSymmetry:
             z = z * np.exp(-0.5j * np.angle(s))
         return z.reshape(n * ma.n_cells, 3)
 
-    def classify_mode(self, q, e, *, q_index=0, band=0, freq=0.0, masses=None, basis_phase=True, detail=True):
+    def classify_mode(self, q, e, *, q_index=0, band=0, freq=0.0, masses=None, basis_phase=True, detail=True, known=None,
+                      fit_tol=None):
         """The irrep and isotropy subgroup of one phonon.
 
         Args:
@@ -484,6 +551,9 @@ class PhononSymmetry:
             masses: Atomic masses; eigenvectors are divided by ``sqrt(mass)`` when given.
             basis_phase: True if the eigenvector's phase includes the atomic positions (phonopy's convention).
             detail: False to compute only the irrep and its weight.
+            known: The isotropy subgroup of this mode's direction when it was already decided from symmetry (degenerate
+                levels, see ``classify``); it is reported without being fitted again.
+            fit_tol: How closely a direction must match an isotropy subgroup (default ``opd_tol``).
 
         Returns:
             :class:`ModeSymmetry`
@@ -522,9 +592,12 @@ class PhononSymmetry:
             if sum(a * a for _, a, _ in mine) < 1e-6 * power[p] or power[p] < 0.02 * total:
                 continue
             ns = SimpleNamespace(components=[c for _, _, c in mine], best_subgroup=None, subgroup_residual=None)
-            if not info.irrep(main).note and not rigid:
-                _fit_subgroup(ma, ir, ns, self.opd_tol)
             strongest = max(mine, key=lambda t: t[1])[2]
+            if not info.irrep(main).note and not rigid:      # a rigid translation changes nothing: no subgroup applies
+                if known is not None:
+                    ns.best_subgroup, ns.subgroup_residual = known, _distance_to(ir, known, strongest)
+                else:
+                    _fit_subgroup(ma, ir, ns, self.opd_tol if fit_tol is None else fit_tol)
             opd = (strongest / np.linalg.norm(strongest)).round(6).tolist() if np.linalg.norm(strongest) > 1e-12 else None
             sub = self._subgroup(ma, ns.best_subgroup) if ns.best_subgroup is not None else None
             snaps.append(Snapshot(p, power[p] / total, opd, sub, ns.subgroup_residual))
@@ -584,51 +657,55 @@ class PhononSymmetry:
         return out / np.linalg.norm(out.reshape(m, -1), axis=1)[:, None, None]
 
     def _canonical_directions(self, ma, q, E, masses, basis_phase):
-        """Within a multiplet of bands of one irrep, rotate to directions along the irrep's canonical axes.
+        """Within a multiplet of bands of one irrep, rotate to directions chosen by symmetry (``_special_directions``).
 
-        The bands' order-parameter vectors span a subspace of the irrep; its row-reduced basis (vectors like (a,0,0), (0,a,0))
-        gives the sparsest, most symmetric directions, and a real rotation of the eigenvectors realises it.  Only for real
-        eigenvectors (q equal to minus itself); returns ``E`` unchanged otherwise.
+        The bands' order-parameter vectors span a subspace of the irrep; the new eigenvectors are the directions of that
+        subspace with the most symmetry, realised by a real rotation of the eigenvectors.  Only for real eigenvectors (q
+        equal to minus itself).
+
+        Returns ``(E, subgroups)``: the rotated eigenvectors and, per band, the isotropy subgroup of its direction; or the
+        input ``E`` and ``None`` when no rotation can be done.
         """
         m = len(E)
-        E = np.array([self._gauge(ma, q, e, masses, basis_phase) for e in E])
+        G0 = np.array([self._gauge(ma, q, e, masses, basis_phase) for e in E])
         coeffs, main = [], None
-        for e in E:
+        for e in G0:
             z = self.field(ma, q, e, masses=masses, basis_phase=basis_phase)
             if np.sum(z.imag ** 2) > 1e-9 * np.sum(z.real ** 2):
-                return E
+                return E, None
             rows, _ = ma.decompose(z.real, canonical=False)
             by = {}
             for ir, mi, amp, c in rows:
                 by.setdefault(ir.index, []).append(c)
             top = max(by, key=lambda i: sum(float(c @ c) for c in by[i]))
             if main not in (None, top):
-                return E
+                return E, None
             main = top
             coeffs.append(by[top])
         ncopy = len(coeffs[0])
         best = max(range(ncopy), key=lambda i: sum(float(np.linalg.norm(c[i])) for c in coeffs))
         Cm = np.array([c[best] for c in coeffs])                     # (m, dim)
-        if np.linalg.matrix_rank(Cm, tol=1e-6 * np.abs(Cm).max()) < m:
-            return E
-        Rr, _ = ma._rref(Cm, tol=1e-7 * np.abs(Cm).max())
-        if len(Rr) != m:
-            return E
-        G = []
-        for r in Rr:                                                 # Gram-Schmidt keeps the rows orthonormal
-            for g in G:
-                r = r - (r @ g) * g
-            G.append(r / np.linalg.norm(r))
-        T = np.array(G) @ np.linalg.pinv(Cm)
-        return np.tensordot(T, E, axes=(1, 0))
+        U, sv, Vt = np.linalg.svd(Cm, full_matrices=False)
+        if m > Cm.shape[1] or sv[-1] <= 1e-6 * sv[0]:
+            return E, None
+        ir = next(x for x in ma.irreps if x.index == main)
+        dirs, subs = _special_directions(ma, ir, Vt)                 # Vt: orthonormal basis of the level in irrep space
+        T = dirs @ np.linalg.pinv(Cm)
+        return np.tensordot(T, G0, axes=(1, 0)), subs
 
     def classify(self, q, eigs, freqs=None, *, q_index=0, masses=None, basis_phase=True, adapt=True, detail_bands=None):
         """All bands at ``q``: ``eigs`` is (nbands, natom, 3) complex.  Returns ``[ModeSymmetry]``.
 
         With ``adapt`` (default) the eigenvectors of every degenerate level (bands within a numerical tolerance of each other)
-        are replaced by an equivalent set adapted to the symmetry: one irrep per vector, and inside an irrep along its
-        canonical axes.  The file's own eigenvectors there are an arbitrary basis of the level, so they say nothing about
-        symmetry.  Adapted bands carry their eigenvector (``ModeSymmetry.eigenvector``) so a viewer can animate them.
+        are replaced by an equivalent set adapted to the symmetry: one irrep per vector, and inside an irrep along the
+        directions of the level that have the most symmetry.  The file's own eigenvectors there are an arbitrary basis of the
+        level, so they say nothing about symmetry.  Adapted bands carry their eigenvector (``ModeSymmetry.eigenvector``) so a
+        viewer can animate them.
+
+        For bands that share a degenerate multiplet of one irrep, the child symmetry is decided with a much tighter tolerance
+        (``DEGENERATE_TOL``) than ``opd_tol``: it is read from the symmetry of the level's own subspace, so it does not change
+        with the arbitrary basis or with numerical noise.  A direction that is only roughly along a special one is reported
+        with the lower, more general symmetry.
 
         Every band gets its irrep and weight (a projection: cheap).  ``detail_bands`` (a set of band indices, default all) says for
         which bands to also give the direction and child symmetry; that needs the irrep's child symmetries listed, which is the
@@ -655,8 +732,8 @@ class PhononSymmetry:
                     eigs[cl] = self._adapt_cluster(ma, q, eigs[cl], **kw)
                     adapted.update(cl)
 
-        def run(b):
-            return self.classify_mode(q, eigs[b], q_index=q_index, band=b, freq=freqs[b], detail=wanted(b), **kw)
+        def run(b, **fit):
+            return self.classify_mode(q, eigs[b], q_index=q_index, band=b, freq=freqs[b], detail=wanted(b), **fit, **kw)
 
         out = [run(b) for b in range(len(eigs))]
         if adapt:                                                    # second stage: canonical directions inside each irrep
@@ -667,10 +744,12 @@ class PhononSymmetry:
                         groups.setdefault(out[b].irrep, []).append(b)
                 for irr, bs in groups.items():
                     if len(bs) > 1 and out[bs[0]].dim > 1 and any(wanted(b) for b in bs):
-                        self.ensure_described(ma, info, irr)      # the rotation reads directions in the irrep's canonical basis
-                        eigs[bs] = self._canonical_directions(ma, q, eigs[bs], **kw)
-                        for b in bs:
-                            out[b] = run(b)
+                        self.ensure_described(ma, info, irr)      # the rotation needs the irrep's isotropy subgroups
+                        subs = None
+                        if not info.irrep(irr).note:
+                            eigs[bs], subs = self._canonical_directions(ma, q, eigs[bs], **kw)
+                        for i, b in enumerate(bs):
+                            out[b] = run(b, known=None if subs is None else subs[i], fit_tol=DEGENERATE_TOL)
         for a in out:
             a.degenerate_with = [b.band for b in out if b.band != a.band and abs(b.freq - a.freq) < tol]
             if a.band in adapted:
@@ -773,7 +852,8 @@ def report(result, *, subgroups=True, only=None):
                 child = "-"
             elif snap["subgroup"]:
                 s = snap["subgroup"]
-                opd = s["opd"] if len(s["opd"]) <= 30 else f"any direction in a {s['fix_dim']}-parameter subspace"
+                long = "a fixed direction" if s["fix_dim"] == 1 else f"any direction in a {s['fix_dim']}-parameter subspace"
+                opd = s["opd"] if len(s["opd"]) <= 30 else long
                 child = f"{s['space_group'] or 'unidentified, point group ' + s['point_group']}   {opd}"
             elif irr["note"]:
                 child = "not enumerated (irrep too large; see --max-dim)"

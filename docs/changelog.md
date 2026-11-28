@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Fix (phonons):** the child symmetry reported for a degenerate mode no longer depends on the arbitrary vectors of the
+  level or on numerical noise. Directions are now chosen from the symmetry of the level's own subspace and judged to 0.1 %,
+  instead of fitting an arbitrary vector to 5 %. What changes:
+  - the X5+ doublet of the example is now `Pnnm`: it contains exact `Pnnm` directions (checked with spglib) that the earlier
+    method missed. It reported `P2_1/c` for the vectors it happened to pick, and `Pnnm` or `Cmce` from loose fits for some
+    noisy lattices (4 of 40);
+  - the GM5+ triplet at Γ now shows `R-3m` and two `C2/m` directions (before: two `P-1` and a `C2/m` fitted 2.8 % off);
+  - a noisy level that is only roughly along a special direction is now reported with the lower, general symmetry.
+
+  Affects `distortkit phonons` and the viewer; the viewer's precomputed example file was regenerated.
+- CI: the Python 3.9 job runs on Ubuntu 24.04 (the newer image has no 3.9).
 - Documentation: this Sphinx site, deployed to GitHub Pages under `/docs/`; a new README; docstrings for the whole public API;
   help text for every command-line option; a documentation build in CI.
 
