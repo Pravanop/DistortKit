@@ -11,7 +11,8 @@
   - the GM5+ triplet at Γ now shows `R-3m` and two `C2/m` directions (before: two `P-1` and a `C2/m` fitted 2.8 % off);
   - a noisy level that is only roughly along a special direction is now reported with the lower, general symmetry.
 
-  Affects `distortkit phonons` and the viewer; the viewer's precomputed example file was regenerated.
+  Affects `distortkit phonons` and the viewer; the viewer's precomputed example file was regenerated. The adapted
+  eigenvectors, signs included, are the same however the file mixes the level and on any machine.
 - CI: the Python 3.9 job runs on Ubuntu 24.04 (the newer image has no 3.9).
 - Documentation: this Sphinx site, deployed to GitHub Pages under `/docs/`; a new README; docstrings for the whole public API;
   help text for every command-line option; a documentation build in CI.

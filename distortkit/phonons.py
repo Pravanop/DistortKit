@@ -57,6 +57,24 @@ def _intersect(S, F, tol):
     return u[:, :k].T @ S
 
 
+def _canonical_basis(B):
+    """Orthonormal basis (rows) of span(``B``) that depends on the subspace only, not on the basis it is given in.
+
+    SVD and QR pick signs, and rotations within a subspace, that flip with rounding; results from the command line, the
+    viewer and different machines must agree.  The vectors are the projections of the coordinate axes on the subspace,
+    longest first (the first of nearly equal ones), so each has a positive component along its axis.
+    """
+    P = B.T @ B
+    out = []
+    for _ in range(len(B)):
+        d = np.diag(P)
+        j = int(np.flatnonzero(d > d.max() * (1 - 1e-3))[0])
+        v = P[:, j] / np.sqrt(P[j, j])
+        out.append(v)
+        P = P - np.outer(v, v)
+    return np.array(out).reshape(len(B), B.shape[1])
+
+
 def _images(ir, iso):
     """The distinct subspaces (orthonormal rows) fixed by the conjugates of an isotropy subgroup of irrep ``ir``."""
     F = np.linalg.qr(iso.fix_basis.T)[0].T
@@ -93,12 +111,13 @@ def _special_directions(ma, ir, S, tol=DEGENERATE_TOL):
             hit = _intersect(rest, F, tol)
             if not len(hit):
                 continue
-            dirs += list(hit)
+            dirs += list(_canonical_basis(hit))
             subs += [iso] * len(hit)
             Q = np.linalg.qr(rest @ hit.T, mode="complete")[0]
             rest = Q[:, len(hit):].T @ rest                       # what of S is orthogonal to the directions taken
-    dirs += list(rest)
-    subs += [None] * len(rest)
+    if len(rest):
+        dirs += list(_canonical_basis(rest))
+        subs += [None] * len(rest)
     return np.array(dirs), subs
 
 
@@ -656,15 +675,18 @@ class PhononSymmetry:
         out = cols.T.reshape(E.shape)
         return out / np.linalg.norm(out.reshape(m, -1), axis=1)[:, None, None]
 
-    def _canonical_directions(self, ma, q, E, masses, basis_phase):
+    def _canonical_directions(self, ma, q, E, masses, basis_phase, by_symmetry=True):
         """Within a multiplet of bands of one irrep, rotate to directions chosen by symmetry (``_special_directions``).
 
         The bands' order-parameter vectors span a subspace of the irrep; the new eigenvectors are the directions of that
         subspace with the most symmetry, realised by a real rotation of the eigenvectors.  Only for real eigenvectors (q
         equal to minus itself).
 
-        Returns ``(E, subgroups)``: the rotated eigenvectors and, per band, the isotropy subgroup of its direction; or the
-        input ``E`` and ``None`` when no rotation can be done.
+        With ``by_symmetry=False`` (the irrep is too large for its isotropy subgroups to be listed) the directions are just
+        a reproducible basis of the level (``_canonical_basis``).
+
+        Returns ``(E, subgroups)``: the rotated eigenvectors and, per band, the isotropy subgroup of its direction
+        (``None`` when not decided from symmetry); the input ``E`` is returned unchanged when no rotation can be done.
         """
         m = len(E)
         G0 = np.array([self._gauge(ma, q, e, masses, basis_phase) for e in E])
@@ -689,7 +711,10 @@ class PhononSymmetry:
         if m > Cm.shape[1] or sv[-1] <= 1e-6 * sv[0]:
             return E, None
         ir = next(x for x in ma.irreps if x.index == main)
-        dirs, subs = _special_directions(ma, ir, Vt)                 # Vt: orthonormal basis of the level in irrep space
+        if by_symmetry:                                              # Vt: orthonormal basis of the level in irrep space
+            dirs, subs = _special_directions(ma, ir, Vt)
+        else:
+            dirs, subs = _canonical_basis(Vt), None
         T = dirs @ np.linalg.pinv(Cm)
         return np.tensordot(T, G0, axes=(1, 0)), subs
 
@@ -745,9 +770,7 @@ class PhononSymmetry:
                 for irr, bs in groups.items():
                     if len(bs) > 1 and out[bs[0]].dim > 1 and any(wanted(b) for b in bs):
                         self.ensure_described(ma, info, irr)      # the rotation needs the irrep's isotropy subgroups
-                        subs = None
-                        if not info.irrep(irr).note:
-                            eigs[bs], subs = self._canonical_directions(ma, q, eigs[bs], **kw)
+                        eigs[bs], subs = self._canonical_directions(ma, q, eigs[bs], by_symmetry=not info.irrep(irr).note, **kw)
                         for i, b in enumerate(bs):
                             out[b] = run(b, known=None if subs is None else subs[i], fit_tol=DEGENERATE_TOL)
         for a in out:

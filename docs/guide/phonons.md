@@ -51,6 +51,10 @@ DistortKit therefore decides the symmetry of such a level from the subspace itse
 2. What remains has no special direction, and is reported with the symmetry of its own subgroup, with the number of free
    amplitudes ("any direction in a 2-parameter subspace").
 
+The vectors chosen (signs included) depend only on the level's subspace, so the command line, the viewer and different
+machines return the same ones, whatever mixture the file holds. For irreps too large to list symmetries (`--max-dim`) the
+level is still rotated to such a reproducible set, without claiming a symmetry for it.
+
 The report shows one such choice of directions. A level has infinitely many other combinations, and the table "every irrep
 and the child symmetries it can lead to" lists all the symmetries the irrep allows.
 

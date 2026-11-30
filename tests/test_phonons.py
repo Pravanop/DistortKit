@@ -323,6 +323,34 @@ class TestDegenerateDirections(unittest.TestCase):
             modes = ps.classify(self.bd.qpts[X], self.bd.eig[X] @ rot.T, self.bd.freq[X], masses=self.bd.masses)
             self.assertEqual(self.numbers(modes), self.numbers(self.ref), f"seed {seed}")
 
+    def test_eigenvectors_do_not_depend_on_rounding_or_on_the_files_mixture(self):
+        """The command line, the viewer and other machines must return the same vectors, signs included (a sign once
+        differed between the browser entry point and the whole-file analysis)."""
+        rng = np.random.default_rng(11)
+        for q in (X, 0):                                                  # the X point and Gamma
+            ref = self.ps.classify(self.bd.qpts[q], self.bd.eig[q], self.bd.freq[q], masses=self.bd.masses)
+            levels = [(1, 2), (5, 6), (7, 8)] if q == X else [(3, 4, 5), (6, 7, 8)]
+            for _ in range(8):
+                eig = np.array(self.bd.eig[q])
+                for lv in levels:
+                    rot = np.linalg.qr(rng.normal(size=(len(lv), len(lv))))[0]
+                    eig[list(lv)] = np.tensordot(rot, eig[list(lv)], axes=(1, 0))
+                eig = eig + 1e-11 * (rng.normal(size=eig.shape) + 1j * rng.normal(size=eig.shape))
+                got = self.ps.classify(self.bd.qpts[q], eig, self.bd.freq[q], masses=self.bd.masses)
+                for a, b in zip(ref, got):
+                    if a.adapted and not a.rigid:
+                        np.testing.assert_allclose(b.eigenvector, a.eigenvector, atol=1e-4, err_msg=f"q {q} band {a.band + 1}")
+
+    def test_canonical_basis_depends_on_the_subspace_only(self):
+        rng = np.random.default_rng(12)
+        for k, d in ((1, 6), (2, 6), (3, 3), (2, 8)):
+            B = np.linalg.qr(rng.normal(size=(d, k)))[0].T
+            ref = ph._canonical_basis(B)
+            np.testing.assert_allclose(ref @ ref.T, np.eye(k), atol=1e-9)
+            for _ in range(5):
+                other = np.linalg.qr(rng.normal(size=(k, k)))[0] @ B      # same subspace, any basis (signs included)
+                np.testing.assert_allclose(ph._canonical_basis(other), ref, atol=1e-9)
+
     def test_the_special_directions_of_a_doublet_are_found_exactly(self):
         # spglib agrees (test_predictions_agree_with_spglib freezes these very vectors)
         for b in self.DOUBLET:
